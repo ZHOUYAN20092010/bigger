@@ -44,10 +44,10 @@ bigger/
 │   ├── ha_bridge.py       推 sensor.bigger_* 到 HA Core
 │   └── errors.py          AppError → JSON 错误体
 └── frontend/
-    ├── src/style.css      设计系统（黑色调 Apple 风变量 + 公共组件类）
+    ├── src/style.css      设计系统（浅/深两套变量 + 公共组件类）
     ├── src/api/client.ts  带 ingress 前缀的 fetch 封装
     ├── src/utils/base.ts  ingress 前缀解析
-    ├── src/components/    TabBar / AppSheet / ExercisePicker
+    ├── src/components/    SideRail / TabBar / AppSheet / ExercisePicker
     └── src/views/         Home / Routines / RoutineEdit / Session / History / Stats / Body / Exercises / Settings
 ```
 
@@ -197,14 +197,46 @@ POST   /api/import                  全量导入（覆盖）
 
 ## 7. 改代码前必读
 
-- **颜色只用变量**。`style.css` 顶部一套 `--bg/--surface/--surface-2/--fill/--accent/...`，
-  整体是**固定深色（黑色调 Apple 风）**，不跟系统切换，所以只维护这一套值，组件里不写死色值。
-- **层次靠底色差和圆角**，不靠边框和阴影堆叠：页面 `--bg`(#000) → 卡片 `--surface`(#1c1c1e)
-  → 抬升面 `--surface-2` → 卡片内控件 `--fill`。卡片顶部有 0.5px `--hairline` 高光做厚度。
+### 视觉：浅色 + 深色两套，跟随系统
+
+`style.css` 顶部是**浅色**的变量值，`@media (prefers-color-scheme: dark)` 里覆盖同名变量成深色。
+一套变量名，两套值，页面代码完全不用判断主题。
+
+- **只写变量，不写色值**。新增组件时先想清楚它在浅色下长什么样——浅色用的是
+  `--bg #f2f2f7 / --surface #fff`，深色是 `--bg #000 / --surface #1c1c1e`。
+- 两套里**分层方式不同**：浅色靠极淡投影（`--shadow-card`），深色靠卡片顶部 0.5px 高光
+  （`--hairline`）。所以别在组件里手写 `box-shadow` 做分层。
+- 有几组值两套必须不一样，已经单列成变量，别再用写死的值代替：
+  `--seg-active` / `--seg-shadow`（分段控件选中块）、`--overlay`（遮罩）、
+  `--shadow-sheet`（底部弹层投影）、`--glass`（悬浮条底色，近乎实底）。
+- 深色值不是把浅色反相：纯黑底上的 `#007aff` 会发闷，深色统一用提亮一档的系统色。
 - 组件自己的样式写在 `.vue` 的 `<style scoped>`，公共件才进 `style.css`。
+
+### 布局：三档断点
+
+| 宽度 | 形态 |
+| --- | --- |
+| < 720（手机） | 一条 560 上限的列 + **离底 12px 的悬浮胶囊导航** |
+| 720–999（平板） | 同一形态，列放宽到 720、边距加大、胶囊加到 480 宽 |
+| ≥ 1000（桌面） | **左侧常驻导航栏（264）** + 内容列（上限 760），底部胶囊隐藏 |
+
+- 桌面的导航在 `components/SideRail.vue`，手机的在 `components/TabBar.vue`。
+  **加一级入口要改两处**（外加 `router/index.ts`）。侧栏用 CSS 隐藏，不是 `v-if`。
+- 桌面覆盖样式统一收在 `style.css` **文件末尾**那块 `@media (min-width: 1000px)`：
+  `.tabbar` / `.fab` / `.toast` 的基础样式都定义在中段，写在前面会被它们反过来覆盖。
+- 表单页（`meta.hideTab`）不渲染侧栏，所以 `.app-shell:not(:has(.app-rail))` 会把左边距归零，
+  否则表单会整块偏右。
+- 底部弹层用 Teleport 挂到 body，桌面要按内容列居中就得选 `body:has(.app-rail) .sheet`——
+  写在 `.app-shell` 底下匹配不到。
+
+### 其它约定
+
 - 后端加一个字段：`db.py` 的 `_MIGRATIONS` 里追加一条 `(表, 列, 定义)`，启动时会自动 `ALTER TABLE`，
   不要改已有建表语句——线上库已经建过表了，改语句不会生效。
-- 新增页面：`views/` 加文件 → `router/index.ts` 加路由 → 需要进底部导航再改 `TabBar.vue` 的 `tabs`。
+- 新增页面：`views/` 加文件 → `router/index.ts` 加路由 → 需要进导航再改 `TabBar.vue` 的 `tabs`
+  和 `SideRail.vue` 的 `tabs`。
+- 列表页的分组标题必须和它那一组列表在**同一个循环**里，拆成两个 `v-for` 会把所有标题先排出来
+  （记录页踩过）。
 
 ---
 

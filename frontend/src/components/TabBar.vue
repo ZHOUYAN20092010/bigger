@@ -1,6 +1,7 @@
 <!--
   底部导航。五个入口对应 router 里的五条一级路由。
-  【加一个 Tab】改下面的 tabs 数组，并在 src/router/index.ts 补一条路由。
+  【加一个 Tab】改下面的 tabs 数组，并在 src/router/index.ts 补一条路由；
+  桌面侧栏（SideRail.vue）里另有一份入口表，两处要一起加。
   图标是内联 SVG 的 24x24 描边路径，颜色跟随 currentColor。
 -->
 <script setup lang="ts">
@@ -28,6 +29,9 @@ const tabs = [
 </script>
 
 <template>
+  <!-- 垫层必须和浮岛同一层级、且在它之前渲染：浮岛离底 12px，
+       那 12px 的缝里会露出滚过去的半行字，靠这层底色渐变吃掉 -->
+  <div class="tabbar-scrim" aria-hidden="true" />
   <nav class="tabbar" aria-label="主导航">
     <RouterLink
       v-for="tab in tabs"

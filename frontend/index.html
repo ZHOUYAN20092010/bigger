@@ -11,10 +11,14 @@
     <base href="/" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#000000" />
+    <!-- 跟随系统：两套 theme-color 各管一个主题，安卓 Chrome 的地址栏/状态栏才跟着变 -->
+    <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
     <meta name="description" content="力量训练计划与记录" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- 不要 black-translucent：那是给固定深色底设计的，浅色主题下状态栏文字会变白看不见。
+         default 跟着系统外观走，两种主题都正常 -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="我的奋斗" />
     <link rel="apple-touch-icon" href="./icon.svg" />
     <title>我的奋斗</title>

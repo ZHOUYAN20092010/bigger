@@ -64,32 +64,37 @@ onMounted(async () => {
       <RouterLink class="btn btn-primary btn-block" to="/">开始训练</RouterLink>
     </div>
 
+    <!-- 标题和它那一组列表必须在同一个循环里：原来拆成两个 v-for，
+         结果是三个月份标题先连着排出来、所有记录再跟在下面，
+         看着像分组坏了 -->
     <template v-else>
-      <div v-for="group in grouped" :key="group.month" class="list-caption">
-        <span>{{ monthLabel(group.month) }}</span>
-        <span>{{ group.items.length }} 次</span>
-      </div>
+      <template v-for="group in grouped" :key="group.month">
+        <div class="list-caption">
+          <span>{{ monthLabel(group.month) }}</span>
+          <span class="caption-count">{{ group.items.length }} 次</span>
+        </div>
 
-      <ul v-for="group in grouped" :key="`list-${group.month}`" class="item-list" style="margin-bottom: 4px">
-        <li v-for="session in group.items" :key="session.id">
-          <RouterLink :to="`/session/${session.id}`" class="card item">
-            <div class="item-main">
-              <p class="item-name">
-                {{ session.name }}
-                <span v-if="!session.finished" class="badge badge-accent" style="margin-left: 6px">进行中</span>
-              </p>
-              <p class="item-meta">
-                <span>{{ fmtDate(session.started_at.slice(0, 10)) }} {{ weekdayCN(session.started_at.slice(0, 10)) }}</span>
-                <span>{{ fmtTime(session.started_at) }}</span>
-                <span>{{ session.set_count }} 组</span>
-                <span>{{ fmtVolume(session.volume) }} kg</span>
-                <span v-if="session.finished">{{ fmtDuration(session.duration_min) }}</span>
-              </p>
-            </div>
-            <span class="chev" aria-hidden="true" />
-          </RouterLink>
-        </li>
-      </ul>
+        <ul class="item-list" style="margin-bottom: 4px">
+          <li v-for="session in group.items" :key="session.id">
+            <RouterLink :to="`/session/${session.id}`" class="card item">
+              <div class="item-main">
+                <p class="item-name">
+                  {{ session.name }}
+                  <span v-if="!session.finished" class="badge badge-accent" style="margin-left: 6px">进行中</span>
+                </p>
+                <p class="item-meta">
+                  <span>{{ fmtDate(session.started_at.slice(0, 10)) }} {{ weekdayCN(session.started_at.slice(0, 10)) }}</span>
+                  <span>{{ fmtTime(session.started_at) }}</span>
+                  <span>{{ session.set_count }} 组</span>
+                  <span>{{ fmtVolume(session.volume) }} kg</span>
+                  <span v-if="session.finished">{{ fmtDuration(session.duration_min) }}</span>
+                </p>
+              </div>
+              <span class="chev" aria-hidden="true" />
+            </RouterLink>
+          </li>
+        </ul>
+      </template>
     </template>
   </section>
 </template>

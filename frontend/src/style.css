@@ -1,62 +1,79 @@
 /* ============================================================
-   全局样式：黑色调 Apple 设计语言（固定深色，不跟随系统）
+   全局样式：Apple / iOS 设计语言，浅色 + 深色两套，跟随系统
 
-   三条规则，改视觉时先看这里：
-   1. 颜色只用变量，且只有这一套深色值。所有页面恒为黑底，不要给某页单独写浅色。
-   2. 层次靠「底色差 + 圆角 + 卡片顶部 0.5px 高光」，不靠边框和投影堆叠。
-      页面底 --bg(#000) → 卡片 --surface(#1c1c1e) → 抬升面 --surface-2 → 控件 --fill。
-   3. 组件自己的样式写在各自 .vue 的 <style> 里；这里只放跨页面的公共件。
+   四条规则，改视觉时先看这里：
+   1. 颜色只用变量。浅色写在 :root，深色在 prefers-color-scheme 里覆盖同名变量。
+      页面里不要写死色值，也不要给某一页单独定主题——同一份页面要能吃两套值。
+   2. 层次靠「底色差 + 圆角 + 细分割线」：页面底 --bg → 卡片 --surface → 控件 --fill。
+      浅色靠极淡投影分层，深色靠卡片顶部 0.5px 高光，所以 --shadow-card 两套不同。
+   3. 跟随系统不只是换色：分段控件的选中块、遮罩、悬浮岛的投影都各有两套值，
+      新增组件时先想清楚它在浅色下长什么样。
+   4. 组件自己的样式写在各自 .vue 的 <style> 里；这里只放跨页面的公共件。
 
    常用变量：
-   --bg 纯黑底 / --surface 卡片 / --surface-2 抬升面 / --fill 灰色填充
-   --separator 分割线 / --hairline 卡片顶部高光 / --glass 毛玻璃底色
+   --bg 页面底 / --surface 卡片 / --surface-2 抬升面 / --fill 灰色填充
+   --separator 分割线 / --hairline 卡片顶部高光 / --glass 悬浮条底色
    --text 主文字 / --text-2 次要 / --text-3 占位符
    --accent 系统蓝 / --green --orange --red 语义色
+   --seg-active 分段控件选中块（浅色白块、深色灰块）
    ============================================================ */
 
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
 
-  /* 黑色调层次：纯黑页面底 → 卡片 #1c1c1e → 卡片内抬升面 #2c2c2e */
-  --bg: #000000;
-  --surface: #1c1c1e;
-  --surface-2: #2c2c2e;
-  --surface-3: #3a3a3c;
+  /* 桌面常驻侧栏宽度。内容列的左边距、侧栏自身宽度都读它，
+     改断点时不用同时改两处坐标 */
+  --rail-w: 264px;
+
+  /* 浅色层次：分组底色 → 纯白卡片 → 卡片内灰底控件 */
+  --bg: #f2f2f7;
+  --surface: #ffffff;
+  --surface-2: #f2f2f7;
+  --surface-3: #e5e5ea;
 
   /* iOS 的 fill 系列：搜索框、分段控件轨道、次级按钮都用它 */
-  --fill: rgba(120, 120, 128, 0.24);
-  --fill-strong: rgba(120, 120, 128, 0.38);
-  --separator: rgba(84, 84, 88, 0.5);
-  /* 卡片上边缘的 0.5px 高光，让深色块看起来有厚度 */
-  --hairline: rgba(255, 255, 255, 0.07);
-  /* 底栏 / 顶部栏的毛玻璃底色 */
-  --glass: rgba(22, 22, 24, 0.72);
+  --fill: rgba(120, 120, 128, 0.12);
+  --fill-strong: rgba(120, 120, 128, 0.2);
+  --separator: rgba(60, 60, 67, 0.14);
+  /* 浅色下卡片靠投影而不是高光分层，这条留空 */
+  --hairline: rgba(0, 0, 0, 0);
+  /* 悬浮条（底栏、表单操作条）的底色：近乎实底，
+     backdrop-filter 在部分内嵌 webview 里不生效，留一点透明就会透字 */
+  --glass: rgba(250, 250, 252, 0.92);
 
-  --text: #f5f5f7;
-  --text-2: rgba(235, 235, 245, 0.62);
-  --text-3: rgba(235, 235, 245, 0.32);
-  --placeholder: rgba(235, 235, 245, 0.28);
+  --text: #000000;
+  --text-2: rgba(60, 60, 67, 0.6);
+  --text-3: rgba(60, 60, 67, 0.3);
+  --placeholder: rgba(60, 60, 67, 0.38);
 
-  --accent: #0a84ff;
-  --accent-soft: rgba(10, 132, 255, 0.18);
+  --accent: #007aff;
+  --accent-soft: rgba(0, 122, 255, 0.12);
   --accent-contrast: #ffffff;
 
-  --green: #30d158;
-  --orange: #ff9f0a;
-  --red: #ff453a;
-  --green-text: #30d158;
-  --orange-text: #ff9f0a;
-  --red-text: #ff6961;
-  --green-strong: #32d74b;
-  --orange-strong: #ff9f0a;
+  --green: #34c759;
+  --orange: #ff9500;
+  --red: #ff3b30;
+  --green-text: #248a3d;
+  --orange-text: #a85400;
+  --red-text: #d70015;
+  --green-strong: #1f9d45;
+  --orange-strong: #e07d00;
+
+  /* 分段控件选中块：浅色是浮起来的白片，深色是提亮的灰片 */
+  --seg-active: #ffffff;
+  --seg-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --overlay: rgba(0, 0, 0, 0.4);
 
   --radius-lg: 20px;
   --radius: 16px;
   --radius-sm: 11px;
 
-  /* 深色下不靠投影分层，靠卡片顶部高光 + 底色差 */
-  --shadow-card: inset 0 0.5px 0 var(--hairline);
-  --shadow-float: 0 14px 34px rgba(0, 0, 0, 0.62), 0 2px 8px rgba(0, 0, 0, 0.4);
+  /* 浅色卡片：一层极淡投影就够。早先还带 0 0 0 0.5px 的描边环，
+     2 倍屏下会变成一条实线，整块列表看着像加了边框的表格，去掉了 */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-float: 0 12px 28px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08);
+  /* 底部弹层往上顶的那层投影：浅色下轻，深色下要压住内容 */
+  --shadow-sheet: 0 -12px 36px rgba(0, 0, 0, 0.16);
 
   --font:
     -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Helvetica Neue',
@@ -64,6 +81,50 @@
 
   /* iOS 的缓动曲线，比 ease 更有「跟手」感 */
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* 深色值：只覆盖有差别的变量。纯黑页面底 → 卡片 #1c1c1e → 抬升面 #2c2c2e。
+   深色下投影基本看不见，分层全靠底色差 + 卡片顶部那 0.5px 高光。 */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000000;
+    --surface: #1c1c1e;
+    --surface-2: #2c2c2e;
+    --surface-3: #3a3a3c;
+
+    --fill: rgba(120, 120, 128, 0.24);
+    --fill-strong: rgba(120, 120, 128, 0.38);
+    --separator: rgba(84, 84, 88, 0.5);
+    --hairline: rgba(255, 255, 255, 0.07);
+    --glass: rgba(22, 22, 24, 0.9);
+
+    --text: #f5f5f7;
+    --text-2: rgba(235, 235, 245, 0.62);
+    --text-3: rgba(235, 235, 245, 0.32);
+    --placeholder: rgba(235, 235, 245, 0.28);
+
+    --accent: #0a84ff;
+    --accent-soft: rgba(10, 132, 255, 0.18);
+
+    --green: #30d158;
+    --orange: #ff9f0a;
+    --red: #ff453a;
+    --green-text: #30d158;
+    --orange-text: #ff9f0a;
+    --red-text: #ff6961;
+    --green-strong: #32d74b;
+    --orange-strong: #ff9f0a;
+
+    --seg-active: #636366;
+    --seg-shadow:
+      0 3px 8px rgba(0, 0, 0, 0.4),
+      inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+    --overlay: rgba(0, 0, 0, 0.62);
+
+    --shadow-card: inset 0 0.5px 0 var(--hairline);
+    --shadow-float: 0 14px 34px rgba(0, 0, 0, 0.62), 0 2px 8px rgba(0, 0, 0, 0.4);
+    --shadow-sheet: 0 -14px 44px rgba(0, 0, 0, 0.7);
+  }
 }
 
 * {
@@ -101,13 +162,26 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* 大面积纯黑会显得死板，顶部叠一层极淡的冷光，模拟 iOS 深色壁纸的氛围 */
+/* 大面积纯色会显得死板，顶部叠一层极淡的冷光，模拟 iOS 壁纸的氛围。
+   浅色下几乎要用肉眼找，深色下才看得出来 —— 两套都留，只是强度不同。 */
 body {
   background-image:
-    radial-gradient(115% 48% at 50% -6%, rgba(10, 132, 255, 0.15) 0%, rgba(10, 132, 255, 0) 62%),
-    radial-gradient(85% 40% at 96% -8%, rgba(94, 92, 230, 0.13) 0%, rgba(94, 92, 230, 0) 58%);
+    radial-gradient(115% 48% at 50% -6%, rgba(0, 122, 255, 0.1) 0%, rgba(0, 122, 255, 0) 62%),
+    radial-gradient(85% 40% at 96% -8%, rgba(94, 92, 230, 0.08) 0%, rgba(94, 92, 230, 0) 58%);
   background-repeat: no-repeat;
   background-attachment: fixed;
+}
+
+@media (prefers-color-scheme: dark) {
+  body {
+    background-image:
+      radial-gradient(
+        115% 48% at 50% -6%,
+        rgba(10, 132, 255, 0.15) 0%,
+        rgba(10, 132, 255, 0) 62%
+      ),
+      radial-gradient(85% 40% at 96% -8%, rgba(94, 92, 230, 0.13) 0%, rgba(94, 92, 230, 0) 58%);
+  }
 }
 
 h1,
@@ -148,6 +222,13 @@ a {
 
 /* ============================================================
    布局外壳
+
+   手机：一条 560 上限的列 + 离底悬浮的胶囊导航（和过期啦同一套形态）。
+   桌面（≥1000）：左侧常驻导航栏 + 内容列（上限 760），底栏隐藏——
+   1280 的屏上还摆一条手机列，两侧各空 360px，看着像没做完。
+
+   侧栏是 fixed，所以这里只用 padding-left 给它让位；
+   窄屏时它 display:none，那段 padding 也跟着归零。
    ============================================================ */
 
 .app-shell {
@@ -166,7 +247,10 @@ a {
 
 .app-main {
   flex: 1;
-  padding: 16px 16px calc(88px + env(safe-area-inset-bottom));
+  /* 顶部要让开刘海：iOS 装成 PWA 或嵌在 HA 里时 env 才有值，
+     没有安全区的机器按 16 起步 */
+  padding: max(16px, calc(env(safe-area-inset-top) + 10px)) 16px
+    calc(88px + env(safe-area-inset-bottom));
 }
 
 .app-main:has(.fab) {
@@ -179,6 +263,231 @@ a {
 }
 
 /* ============================================================
+   左侧栏（≥1000px 才出现）
+   ============================================================ */
+
+.app-rail {
+  display: none;
+}
+
+/* 平板档（720~999）：手机形态（底栏 + 单列），但列放宽、边距加大。
+   768 的屏上还守着 560，两侧各空 100px，看起来像手机截图贴上去的 */
+@media (min-width: 720px) {
+  .app-shell {
+    max-width: 720px;
+  }
+
+  .app-main {
+    padding: 26px 24px calc(96px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (min-width: 1000px) {
+  .app-shell {
+    max-width: none;
+    margin: 0;
+    padding-left: var(--rail-w);
+  }
+
+  /* 内容列在剩余宽度里居中，上限 760：统计页的图表和列表都不该拉成一整屏宽 */
+  .app-main {
+    width: 100%;
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 30px 32px 56px;
+  }
+
+  /* 桌面有侧栏导航，底部胶囊是冗余的：留着还会在滚动内容上浮一块。
+     注意这条必须写在文件末尾那块同名断点里——.tabbar 的基础样式在下面才定义，
+     写在这里会被后面的 display:grid 反过来覆盖（踩过一次，桌面底栏照旧出现） */
+
+  .app-rail {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    width: var(--rail-w);
+    padding: 22px 14px 18px;
+    border-right: 0.5px solid var(--separator);
+    background: var(--bg);
+  }
+
+  /* 侧栏内的滚动只在导航很长时才需要，底部进度卡固定在栏底 */
+  .rail-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* 悬浮按钮的位置见文件末尾的桌面块：.fab 的基础样式定义在后面，
+     写在这里会被覆盖 */
+
+  .app-main:has(.fab) {
+    padding-bottom: 104px;
+  }
+
+  /* 表单页底部那条固定操作条在桌面上同样存在，这里要重说一次，
+     否则会被上面的 padding 简写覆盖掉 */
+  .app-main.has-bar {
+    padding-bottom: 112px;
+  }
+
+  /* 表单页不渲染侧栏（见 App.vue）。那条 264 的让位是给侧栏的，
+     没有侧栏还留着就成了左边一片空白，表单会整块偏右 */
+  .app-shell:not(:has(.app-rail)) {
+    padding-left: 0;
+  }
+}
+
+.rail-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 10px 18px;
+}
+
+.rail-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--accent), #0051d5);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 90, 210, 0.28);
+}
+
+.rail-logo svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rail-name {
+  display: block;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.rail-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.7188rem;
+  color: var(--text-3);
+}
+
+/* 侧栏里的第二组标题，和内容区的 .list-caption 同一档字号 */
+.rail-group {
+  padding: 0 10px;
+  margin: 18px 0 6px;
+  font-size: 0.7188rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+}
+
+.rail-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rail-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 0.15s var(--ease),
+    color 0.15s var(--ease);
+}
+
+.rail-item svg {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rail-item:hover {
+  background: var(--fill);
+  color: var(--text);
+}
+
+.rail-item.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* 「训练中」这类即时状态，在侧栏里用一个小圆点提示，不抢文字 */
+.rail-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 22%, transparent);
+}
+
+.rail-card {
+  margin-top: auto;
+  padding: 12px 12px 13px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.rail-card-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.75rem;
+  color: var(--text-2);
+}
+
+.rail-card-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-card-value small {
+  margin-left: 2px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+
+/* ============================================================
    页头 / 标题
    ============================================================ */
 
@@ -187,7 +496,9 @@ a {
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
-  margin: 8px 0 18px;
+  /* 比原来紧 6px：手机上「今天」和第一张卡之间空得有点散，
+     大标题自己带行高，再叠 18 的间距就像断了一截 */
+  margin: 2px 0 14px;
 }
 
 .title {
@@ -234,16 +545,27 @@ a {
   background: var(--fill);
 }
 
-/* 页头右侧的文字入口，比如「动作库 >」 */
+/* 页头右侧的入口，比如「动作库」「管理计划」。做成淡蓝胶囊而不是纯文字：
+   靠右下角一个孤零零的蓝字点上去很难判断是链接还是标题的一部分 */
 .head-link {
   flex: 0 0 auto;
-  padding: 4px 2px;
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
   border: none;
-  background: none;
+  border-radius: 999px;
+  background: var(--accent-soft);
   color: var(--accent);
-  font-size: 0.9375rem;
+  font-size: 0.8125rem;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
+  transition: opacity 0.15s var(--ease);
+}
+
+.head-link:active {
+  opacity: 0.6;
 }
 
 /* ============================================================
@@ -328,14 +650,13 @@ a {
     box-shadow 0.2s var(--ease);
 }
 
-/* 颜色必须写死：.chip.is-active（蓝底白字）在后面定义，
-   不覆盖的话浅色模式下就是白底白字 */
+/* 颜色跟 --seg-active / --seg-shadow 走：浅色是浮起来的白片，
+   深色是提亮的灰片。原来这里写死 #636366，加浅色主题后必须改成变量，
+   否则浅色下选中项是一块深灰，跟轨道明显不搭 */
 .segmented .chip.is-active {
   color: var(--text);
-  background: #636366;
-  box-shadow:
-    0 3px 8px rgba(0, 0, 0, 0.4),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+  background: var(--seg-active);
+  box-shadow: var(--seg-shadow);
   font-weight: 600;
 }
 
@@ -472,6 +793,13 @@ a {
   white-space: nowrap;
 }
 
+/* 压在蓝底卡片上的徽标：底走 --accent-contrast（白），字回到 --accent。
+   原来是「半透明白底 + 白字」，实拍下来几乎看不清（白字浮在发白的底上） */
+.badge-on-accent {
+  background: var(--accent-contrast);
+  color: var(--accent);
+}
+
 .badge-warn {
   background: rgba(255, 149, 0, 0.14);
   color: var(--orange-text);
@@ -505,9 +833,18 @@ a {
   align-items: center;
   justify-content: space-between;
   padding: 0 6px;
-  margin: 22px 0 8px;
+  /* 22/8 → 18/7：一屏能多出一条记录，段标题也不至于离上一张卡太远 */
+  margin: 18px 0 7px;
   font-size: 0.8125rem;
+  font-weight: 500;
   color: var(--text-2);
+}
+
+/* 段标题右侧的计数（「4 次」「12 件」）：比标题再淡一档，
+   它只是注解，不该和分组名抢注意力 */
+.caption-count {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ============================================================
@@ -659,24 +996,42 @@ a {
 }
 
 /* ============================================================
-   底部 TabBar
+   底部 TabBar：离底 12px 的悬浮胶囊（和过期啦同一套）
+
+   早先是贴底满宽 + 毛玻璃。两个问题：
+   1) 贴底那一整条把内容区切断了，看着像网页的页脚，不像 iOS 的浮岛；
+   2) backdrop-filter 在无头浏览器和部分内嵌 webview 里不生效，
+      半透明底会把滚过去的卡片标题直接透出来（糊成一片脏影子）。
+   所以改成实底 --surface + 阴影 + 圆角：浮岛靠阴影和圆角浮，不靠透明浮。
    ============================================================ */
 
 .tabbar {
   position: fixed;
-  bottom: 0;
   left: 50%;
+  bottom: calc(12px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
-  width: 100%;
-  max-width: 560px;
-  z-index: 10;
+  width: min(420px, calc(100% - 24px));
+  z-index: 30;
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  padding: 5px 6px calc(5px + env(safe-area-inset-bottom));
-  background: var(--glass);
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  border-top: 0.5px solid var(--hairline);
+  padding: 5px;
+  border: 0.5px solid var(--separator);
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+}
+
+/* 浮岛离底 12px，那条缝里会露出滚过去的半行字，看着像漏字。
+   这里从底部铺一层页面底色渐变吃掉它；不拦点击，z 在内容和浮岛之间。 */
+.tabbar-scrim {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  height: calc(26px + env(safe-area-inset-bottom));
+  pointer-events: none;
+  background: linear-gradient(to top, var(--bg) 55%, transparent);
 }
 
 .tab {
@@ -684,13 +1039,15 @@ a {
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  padding: 4px 0 2px;
-  border-radius: 8px;
+  padding: 5px 2px 3px;
+  border-radius: 16px;
   font-size: 0.625rem;
   font-weight: 500;
   letter-spacing: 0;
   color: var(--text-2);
-  transition: color 0.15s var(--ease);
+  transition:
+    color 0.15s var(--ease),
+    background 0.15s var(--ease);
 }
 
 .tab svg {
@@ -705,6 +1062,8 @@ a {
 
 .tab.is-active {
   color: var(--accent);
+  /* 胶囊里给当前项一块淡底：只换文字色在浮岛里太轻，看不出「选中」 */
+  background: var(--accent-soft);
 }
 
 /* ============================================================
@@ -1470,7 +1829,7 @@ a {
   position: fixed;
   inset: 0;
   z-index: 40;
-  background: rgba(0, 0, 0, 0.62);
+  background: var(--overlay);
   backdrop-filter: blur(3px);
 }
 
@@ -1488,8 +1847,10 @@ a {
   margin: 0 auto;
   padding: 8px 16px calc(14px + env(safe-area-inset-bottom));
   border-radius: 20px 20px 0 0;
-  background: var(--surface-2);
-  box-shadow: 0 -14px 44px rgba(0, 0, 0, 0.7);
+  /* 用 --surface 而不是 --surface-2：浅色下 surface-2 是灰的分组底，
+     弹层用它会和背后的页面糊成一片，看不出「浮起来」 */
+  background: var(--surface);
+  box-shadow: var(--shadow-sheet);
   animation: sheet-up 0.26s var(--ease);
 }
 
@@ -1977,5 +2338,48 @@ a {
 
   .stat-grid {
     grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* ============================================================
+   桌面覆盖（放在最后是有原因的）
+
+   CSS 同权重时后者胜出，而这些组件的基础样式（.tabbar / .fab / .toast）
+   都定义在上面，写在前面的断点会被它们反过来覆盖——桌面底栏就是这么漏出来的。
+   所以凡是「基础样式在文件中段」的桌面覆盖，统一收在这个块里。
+   ============================================================ */
+
+@media (min-width: 1000px) {
+  /* 桌面有左侧栏导航，底部胶囊是冗余的，还会浮在滚动内容上 */
+  .tabbar,
+  .tabbar-scrim {
+    display: none;
+  }
+  /* 悬浮按钮跟着内容列走，不能贴在浏览器右下角：
+     它属于「这一列内容」的操作，离列太远会让人怀疑点了没反应 */
+  .fab {
+    bottom: 32px;
+    right: max(32px, calc((100vw - var(--rail-w) - 760px) / 2 + 24px));
+  }
+
+  /* 桌面没有底栏，提示条不用给浮岛让位 */
+  .toast {
+    bottom: 24px;
+  }
+
+  /* 底部弹层跟着内容列居中：有侧栏时按整屏居中会偏到侧栏这边，
+     表单页（无侧栏）仍然整屏居中。
+     注意选的是 body 而不是 .app-shell —— 弹层 Teleport 到了 body，
+     挂在 .app-shell 底下的 :has 根本匹配不到它（实测仍然整屏居中） */
+  body:has(.app-rail) .sheet {
+    left: var(--rail-w);
+    max-width: 520px;
+  }
+}
+
+/* 平板档：底栏比手机宽一档（480），和 720 的列宽才配得上 */
+@media (min-width: 720px) and (max-width: 999px) {
+  .tabbar {
+    width: min(480px, calc(100% - 32px));
   }
 }

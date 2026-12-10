@@ -152,7 +152,7 @@ function goActive() {
           <p class="item-name">继续训练</p>
           <p class="item-meta">{{ stats.active_session_name || '有一次训练还没结束' }}</p>
         </div>
-        <span class="badge" style="background: rgba(255, 255, 255, 0.2); color: #fff">继续</span>
+        <span class="badge badge-on-accent">继续</span>
       </div>
 
       <!-- 开始训练 -->
