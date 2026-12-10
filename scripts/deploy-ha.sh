@@ -57,8 +57,17 @@ TOKEN="$(printf '%s\n' "$PASS" | ssh "${SSH_OPTS[@]}" "$HOST" \
 hactl() { printf '%s\n' "$PASS" | ssh "${SSH_OPTS[@]}" "$HOST" \
   "sudo -S env SUPERVISOR_TOKEN='$TOKEN' ha $*"; }
 
-echo "==> 重扫 /addons"
-hactl apps reload >/dev/null 2>&1 || echo "   （apps reload 失败，继续）"
+echo "==> 刷新商店缓存（本地仓库的可用版本记在 store 里，apps reload 不刷它）"
+hactl store reload >/dev/null 2>&1 || { sleep 3; hactl store reload >/dev/null 2>&1 || echo "   （store reload 失败，继续；下面会核对 version_latest）"; }
+
+# 给 Supervisor 一点时间写完缓存，然后确认它真的看见新版本了
+LATEST=""
+for _ in 1 2 3 4 5; do
+  LATEST="$(hactl apps info "$LOCAL_NAME" 2>/dev/null | grep -m1 '^version_latest:' | cut -d: -f2- | tr -d ' \r' || true)"
+  [ "$LATEST" = "$VERSION" ] && break
+  sleep 2
+done
+echo "   version_latest = ${LATEST:-未知}（目标 $VERSION）"
 
 echo "==> 更新镜像"
 # 必须用 update：rebuild 会沿用 Supervisor 内存里的旧 config，版本号不生效

@@ -86,14 +86,23 @@ node scripts/dev.mjs web
 
 ## 4. 装到 Home Assistant
 
-### 4.1 打包
+### 4.1 打包与部署
 
 ```bash
 cd frontend && npm install && npm run build && cd ..
-bash scripts/pack-addon.sh
+bash scripts/pack-addon.sh                       # 产出 .build/addon/
+cd .build/addon && tar czf ../bigger.tgz . && cd ..
+HA_HOST='admin@<HA 地址>' HA_PASS='<SSH 密码>' bash scripts/deploy-ha.sh .build/bigger.tgz
 ```
 
-产物在 `.build/addon/`，把它整个复制到 HA 的 `/addons/bigger/`，然后在
+`deploy-ha.sh` 会做：传包 → 解到 `/addons/bigger` → `ha store reload`（刷本地仓库的可用版本）
+→ `ha apps update local_bigger` → 重启 → 探活 → 打印版本与前端资源 hash。
+
+**别漏了 `config.yaml` 的 `version` 递增**：版本号不变，`apps update` 直接回
+`No update available`。只跑 `apps reload` 不行——它不会刷新本地仓库的版本缓存，
+`version_latest` 会一直停在旧值。
+
+手工装也可以：把 `.build/addon/` 整个复制到 HA 的 `/addons/bigger/`，然后在
 「设置 → 加载项 → 加载项商店 → 右上角 ⋮ → 检查更新」，本地加载项里就会多出「我的奋斗」，安装启动即可。
 
 > **两处实测坑（Supervisor 2026.12）**
