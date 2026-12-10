@@ -1,0 +1,48 @@
+name: 我的奋斗
+version: "0.1.1"
+slug: bigger
+description: 力量训练记录与统计（Vue 3 PWA + aiohttp + SQLite）
+arch:
+  - aarch64
+  - amd64
+startup: application
+boot: auto
+init: false
+# hassio_api: 拿 SUPERVISOR_TOKEN（判断是否在加载项里跑）
+# homeassistant_api: 允许经 supervisor 代理调 HA Core 的 /api/states，写传感器用。
+# 少了这一项，ha_bridge 推传感器会一直 401 Unauthorized。
+hassio_api: true
+homeassistant_api: true
+watchdog: http://[HOST]:[PORT:8102]/health
+ports:
+  8102/tcp: 8102
+ports_description:
+  8102/tcp: Web 入口（手机和电脑都走这个端口，建议反代到独立子域名）
+options:
+  week_goal: 4
+  ha_url: ""
+  ha_token: ""
+schema:
+  week_goal: int(1,14)
+  ha_url: str?
+  ha_token: password?
+build:
+  args:
+    BUILD_FROM: docker.m.daocloud.io/library/python:3.13-slim
+
+# 走 ingress：页面直接嵌在 HA 里打开，不弹新窗口，并且出现在左侧栏。
+# 前端为此做了三件事（缺一个就白屏）：资源改相对路径 + <base href> 由后端按
+# X-Ingress-Path 注入 + 所有请求和图片地址补 ingress 前缀（见 src/utils/base.ts）。
+# 加上下面这条 ingress_port，一共四处，少哪处会出什么错见 README「4.1」。
+#
+# 不要再写 webui：Supervisor 只要看到 webui 就把 ingress_panel 置 false，
+# 侧栏不会出现入口（实测 info 里 ingress_panel=False、连 panel_icon 都不返回）。
+# 直连地址 8102 仍然可用，只是不在加载项页面给按钮。
+ingress: true
+# Supervisor 的 ingress 默认转发到 8099，应用监听的是 8102，不声明这个就 502 Bad Gateway。
+ingress_port: 8102
+# 注意：Supervisor 2026.12 实测会忽略这里的 ingress_panel，装完要在加载项详情页
+# 手动打开「在侧边栏显示」（或 POST /addons/local_bigger/options 传
+# {"ingress_panel": true}）。详见 README 4.1。
+panel_icon: mdi:dumbbell
+panel_title: 我的奋斗

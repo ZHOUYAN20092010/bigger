@@ -1,0 +1,13 @@
+**/node_modules
+**/__pycache__
+**/*.pyc
+backend/.venv
+backend/data
+frontend/dist/*.map
+.build
+.git
+.env
+*.db
+*.db-wal
+*.db-shm
+README.md
