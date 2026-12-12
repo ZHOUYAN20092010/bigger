@@ -22,11 +22,17 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 import db
+import media
 import repository
 from errors import ApiError
 
 MUSCLES = ("胸", "背", "腿", "肩", "手臂", "核心", "有氧")
 EQUIPMENTS = ("杠铃", "哑铃", "器械", "自重", "弹力带", "壶铃", "其他")
+# 计量方式：重量×次数 / 每组时长 / 每组距离。有氧动作也要能记，
+# 否则跑步机和划船机只能把分钟数塞进「次数」，统计口径全乱。
+MEASURES = ("weight", "time", "distance")
+# 照片姿势，和 wger 的正面/侧面/背面一套；「其他」留给自定义角度
+PHOTO_POSES = ("正面", "侧面", "背面", "其他")
 
 MAX_NAME_LEN = 60
 MAX_NOTE_LEN = 500
@@ -35,11 +41,16 @@ MAX_DAYS_PER_ROUTINE = 14
 MAX_SETS = 30
 MAX_REPS = 200
 MAX_WEIGHT = 1000.0
+MAX_DURATION_SEC = 7200
+MAX_DISTANCE_M = 100_000.0
 MAX_REST_SEC = 600
 MAX_BODY_WEIGHT = 500.0
 MAX_BODY_FAT = 70.0
 MAX_GIRTH = 300.0
 MAX_SESSION_NOTE = 500
+MAX_RPE = 10
+MAX_KCAL = 10_000
+MAX_MACRO = 1000.0
 
 # 预置动作。只在 meta.exercises_seed 没有标记时种一次；
 # 用户删掉后不会再被补回来（和「保质期」的默认分类是同一套逻辑）。
@@ -206,6 +217,8 @@ def _clean_routine(payload: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
             if not isinstance(raw, dict):
                 raise ApiError(400, "训练日必须是对象")
             name = _text(raw.get("name"), "训练日名称", 30) or f"第 {index} 天"
+            # 0 = 不排期；1~7 = 周一~周日。日历靠它标「计划该练」。
+            weekday = _int(raw.get("weekday"), "星期", 0, 7, 0)
             items = raw.get("exercises") or []
             if not isinstance(items, list) or len(items) > MAX_EXERCISES_PER_DAY:
                 raise ApiError(400, f"每个训练日最多 {MAX_EXERCISES_PER_DAY} 个动作")
@@ -213,17 +226,35 @@ def _clean_routine(payload: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
             for item in items:
                 if not isinstance(item, dict):
                     raise ApiError(400, "动作安排必须是对象")
+                measure = str(item.get("measure") or "weight").strip()
+                if measure not in MEASURES:
+                    raise ApiError(400, f"计量方式只能是 {list(MEASURES)}")
                 exercises.append(
                     {
                         "exercise_id": _int(item.get("exercise_id"), "动作 id", 1, 10**9),
+                        "measure": measure,
                         "sets": _int(item.get("sets"), "组数", 1, MAX_SETS, 3),
-                        "reps": _int(item.get("reps"), "次数", 1, MAX_REPS, 10),
+                        # 次数 / 时长 / 距离三选一，按 measure 只校验对应的那个：
+                        # 时长和距离允许 0（先不设目标，训练时填实际值）。
+                        "reps": _int(
+                            item.get("reps"),
+                            "次数",
+                            0 if measure != "weight" else 1,
+                            MAX_REPS,
+                            10 if measure == "weight" else 0,
+                        ),
                         "weight": _float(item.get("weight"), "重量", 0, MAX_WEIGHT, 0),
+                        "duration_sec": _int(
+                            item.get("duration_sec"), "每组时长", 0, MAX_DURATION_SEC, 0
+                        ),
+                        "distance_m": _float(
+                            item.get("distance_m"), "每组距离", 0, MAX_DISTANCE_M, 0
+                        ),
                         "rest_sec": _int(item.get("rest_sec"), "组间休息", 0, MAX_REST_SEC, 90),
                         "note": _text(item.get("note"), "动作备注", 200),
                     }
                 )
-            days.append({"name": name, "exercises": exercises})
+            days.append({"name": name, "weekday": weekday, "exercises": exercises})
     return data, days
 
 
@@ -235,9 +266,24 @@ def _clean_set(payload: Any, *, partial: bool = False) -> dict[str, Any]:
         data["weight"] = _float(payload.get("weight"), "重量", 0, MAX_WEIGHT, 0)
     if not partial or "reps" in payload:
         data["reps"] = _int(payload.get("reps"), "次数", 0, MAX_REPS, 0)
+    if not partial or "duration_sec" in payload:
+        data["duration_sec"] = _int(
+            payload.get("duration_sec"), "时长（秒）", 0, MAX_DURATION_SEC, 0
+        )
+    if not partial or "distance_m" in payload:
+        data["distance_m"] = _float(payload.get("distance_m"), "距离（米）", 0, MAX_DISTANCE_M, 0)
     if not partial or "done" in payload:
         data["done"] = 1 if payload.get("done") else 0
     return data
+
+
+def _has_value(row: Any) -> bool:
+    """这一组算不算记过（与 repository.VALID_SET 同一口径）。"""
+    return (
+        int(row["reps"] or 0) > 0
+        or int(row["duration_sec"] or 0) > 0
+        or float(row["distance_m"] or 0) > 0
+    )
 
 
 def _clean_body(payload: Any) -> dict[str, Any]:
@@ -315,7 +361,9 @@ def delete_exercise(cfg: Any, exercise_id: int) -> dict[str, Any]:
             raise ApiError(409, f"这个动作有 {usage['sets']} 组训练记录，不能删除")
         if usage["plans"]:
             raise ApiError(409, f"这个动作还用在 {usage['plans']} 个计划里，先从计划里移除")
+        image = str(row["image"] or "")
         repository.delete_exercise(conn, exercise_id)
+    media.delete_image(cfg.media_dir, image)
     return {"deleted": exercise_id, "name": row["name"]}
 
 
@@ -364,9 +412,13 @@ def _routine_detail(conn: Any, routine_id: int) -> dict[str, Any]:
                 "name": item["exercise_name"],
                 "muscle": item["muscle"],
                 "equipment": item["equipment"],
+                "image": item["image"] or "",
+                "measure": item["measure"] or "weight",
                 "sets": item["sets"],
                 "reps": item["reps"],
                 "weight": item["weight"],
+                "duration_sec": item["duration_sec"],
+                "distance_m": item["distance_m"],
                 "rest_sec": item["rest_sec"],
                 "note": item["note"],
             }
@@ -376,6 +428,7 @@ def _routine_detail(conn: Any, routine_id: int) -> dict[str, Any]:
             {
                 "id": day["id"],
                 "name": day["name"],
+                "weekday": day["weekday"],
                 "sort": day["sort"],
                 "exercises": exercises,
                 "exercise_count": len(exercises),
@@ -397,7 +450,15 @@ def list_routines(cfg: Any) -> dict[str, Any]:
                 {
                     **dict(row),
                     "days": [
-                        {"id": d["id"], "name": d["name"], "sort": d["sort"]} for d in days
+                        {
+                            "id": d["id"],
+                            "name": d["name"],
+                            "weekday": d["weekday"],
+                            "sort": d["sort"],
+                            # 该训练日自己的动作数，首页「今天该练」和列表共用这一个口径
+                            "exercise_count": int(d["exercise_count"]),
+                        }
+                        for d in days
                     ],
                 }
             )
@@ -413,7 +474,9 @@ def _write_days(conn: Any, routine_id: int, days: list[dict[str, Any]]) -> None:
     """整份替换训练日。编辑页就是「保存整份结构」，比逐条 diff 简单可靠。"""
     repository.delete_days_of_routine(conn, routine_id)
     for day_index, day in enumerate(days):
-        day_id = repository.insert_day(conn, routine_id, day["name"], day_index)
+        day_id = repository.insert_day(
+            conn, routine_id, day["name"], day_index, int(day.get("weekday", 0))
+        )
         for item_index, item in enumerate(day["exercises"]):
             if not repository.get_exercise(conn, item["exercise_id"]):
                 raise ApiError(400, f"动作 {item['exercise_id']} 不存在")
@@ -482,6 +545,7 @@ def _group_sets(rows: list[Any]) -> list[dict[str, Any]]:
                     "name": row["exercise_name"],
                     "muscle": row["muscle"],
                     "equipment": row["equipment"],
+                    "image": row["image"] or "",
                     "rest_sec": row["rest_sec"],
                     "sets": [],
                 }
@@ -492,6 +556,8 @@ def _group_sets(rows: list[Any]) -> list[dict[str, Any]]:
                 "set_index": row["set_index"],
                 "weight": row["weight"],
                 "reps": row["reps"],
+                "duration_sec": row["duration_sec"],
+                "distance_m": row["distance_m"],
                 "done": bool(row["done"]),
             }
         )
@@ -500,7 +566,75 @@ def _group_sets(rows: list[Any]) -> list[dict[str, Any]]:
         group["volume"] = round(volume, 1)
         group["top_weight"] = max([s["weight"] for s in group["sets"]] or [0])
         group["done_count"] = sum(1 for s in group["sets"] if s["done"])
+        # 记过的组数（重量/次数/时长/距离任一有值），「有效组」的展示口径
+        group["recorded_count"] = sum(1 for s in group["sets"] if _has_value(s))
     return groups
+
+
+# 按器械给的加重步长（kg）。杠铃最小片 1.25kg 两边就是 2.5；
+# 哑铃一次加一片（通常 2kg 一档）；自重/弹力带没有可加的外重，不给建议。
+WEIGHT_STEP = {
+    "杠铃": 2.5,
+    "器械": 2.5,
+    "哑铃": 2.0,
+    "壶铃": 2.0,
+    "弹力带": 0.0,
+    "自重": 0.0,
+    "其他": 0.0,
+}
+
+
+def _progression_hints(conn: Any, row: Any) -> dict[int, dict[str, Any]]:
+    """
+    加重建议（wger 的 weight progression 简化版）。
+
+    规则刻意保守：**上次同一个训练日、这个动作的目标组全部做满目标次数**，
+    才建议加一个步长。少一组、少一次都不加——宁可原地，也别让重量涨得比人快。
+    只对重量型动作算；时长/距离型没有「重量」这个概念。
+
+    返回 {exercise_id: {from_weight, suggest_weight, reason, prev_day}}，
+    前端在动作卡片上给一条「上次 45kg 全达标 → 建议 47.5」+ 一键应用。
+    """
+    day_id = int(row["day_id"] or 0)
+    if not day_id:
+        return {}
+    template = {
+        int(item["exercise_id"]): item for item in repository.list_day_exercises(conn, day_id)
+    }
+    if not template:
+        return {}
+    prev = repository.previous_day_session(conn, day_id, int(row["id"]), row["started_at"])
+    if not prev:
+        return {}
+
+    by_exercise: dict[int, list[Any]] = {}
+    for item in repository.list_sets(conn, int(prev["id"])):
+        by_exercise.setdefault(int(item["exercise_id"]), []).append(item)
+
+    hints: dict[int, dict[str, Any]] = {}
+    for exercise_id, item in template.items():
+        if (item["measure"] or "weight") != "weight":
+            continue
+        target_reps = int(item["reps"] or 0)
+        target_sets = int(item["sets"] or 0)
+        step = WEIGHT_STEP.get(item["equipment"], 0.0)
+        if target_reps <= 0 or target_sets <= 0 or step <= 0:
+            continue
+        rows = [s for s in by_exercise.get(exercise_id, []) if _has_value(s)]
+        if len(rows) < target_sets:
+            continue
+        if any(int(s["reps"]) < target_reps for s in rows):
+            continue
+        top = max(float(s["weight"]) for s in rows)
+        if top <= 0:
+            continue
+        hints[exercise_id] = {
+            "from_weight": round(top, 1),
+            "suggest_weight": round(top + step, 1),
+            "reason": f"上次 {len(rows)} 组都做到 {target_reps} 次",
+            "prev_day": str(prev["started_at"])[:10],
+        }
+    return hints
 
 
 def session_detail(conn: Any, session_id: int) -> dict[str, Any]:
@@ -510,14 +644,21 @@ def session_detail(conn: Any, session_id: int) -> dict[str, Any]:
     sets = repository.list_sets(conn, session_id)
     detail = dict(row)
     detail["finished"] = bool(row["finished_at"])
+    detail["rpe"] = int(row["rpe"] or 0)
     detail["duration_min"] = (
         _minutes_between(row["started_at"], row["finished_at"]) if row["finished_at"] else 0
     )
     detail["exercises"] = _group_sets(sets)
-    detail["set_count"] = sum(1 for s in sets if s["reps"] > 0)
+    detail["set_count"] = sum(1 for s in sets if _has_value(s))
     detail["volume"] = round(
         sum(s["weight"] * s["reps"] for s in sets if s["reps"] > 0), 1
     )
+    # 加重建议只在「正在练」时给：练完了再建议加重量没有意义，
+    # 还多几条查询。返回 undefined 而不是 null，前端 v-if 更省事。
+    if not detail["finished"]:
+        hints = _progression_hints(conn, row)
+        for group in detail["exercises"]:
+            group["progression"] = hints.get(int(group["exercise_id"]))
     return detail
 
 
@@ -567,9 +708,12 @@ def start_session(cfg: Any, payload: Any) -> dict[str, Any]:
             template = [
                 {
                     "exercise_id": item["exercise_id"],
+                    "measure": item["measure"] or "weight",
                     "sets": item["sets"],
                     "reps": item["reps"],
                     "weight": item["weight"],
+                    "duration_sec": item["duration_sec"],
+                    "distance_m": item["distance_m"],
                     "rest_sec": item["rest_sec"],
                 }
                 for item in repository.list_day_exercises(conn, day_id)
@@ -587,6 +731,7 @@ def start_session(cfg: Any, payload: Any) -> dict[str, Any]:
         )
         stamp = now_str()
         for item in template:
+            weight_measure = item.get("measure", "weight") == "weight"
             for set_index in range(1, int(item["sets"]) + 1):
                 repository.insert_set(
                     conn,
@@ -594,8 +739,12 @@ def start_session(cfg: Any, payload: Any) -> dict[str, Any]:
                     {
                         "exercise_id": item["exercise_id"],
                         "set_index": set_index,
-                        "weight": item["weight"],
-                        "reps": int(item.get("reps", 0) or 0),
+                        # 三种计量互斥：重量型不写时长/距离，反之次数留 0。
+                        # 不这么做的话有氧动作会带着模板里的默认次数被算进容量。
+                        "weight": float(item["weight"]) if weight_measure else 0,
+                        "reps": int(item.get("reps", 0) or 0) if weight_measure else 0,
+                        "duration_sec": 0 if weight_measure else int(item["duration_sec"] or 0),
+                        "distance_m": 0 if weight_measure else float(item["distance_m"] or 0),
                         "done": 0,
                         "rest_sec": int(item.get("rest_sec", 90)),
                         "created_at": stamp,
@@ -621,11 +770,18 @@ def add_session_exercise(cfg: Any, session_id: int, payload: Any) -> dict[str, A
             raise ApiError(404, "训练记录不存在")
         if session["finished_at"]:
             raise ApiError(409, "这次训练已经结束了")
-        if not repository.get_exercise(conn, exercise_id):
+        exercise = repository.get_exercise(conn, exercise_id)
+        if not exercise:
             raise ApiError(400, "动作不存在")
         last = repository.last_performance(conn, exercise_id)
         weight = float(last["weight"]) if last else 0.0
         reps = int(last["reps"]) if last else 0
+        duration = int(last["duration_sec"]) if last else 0
+        distance = float(last["distance_m"]) if last else 0
+        if last is None and (exercise["muscle"] or "") == "有氧":
+            # 有氧第一次练、没有历史可抄：按 10 分钟铺一组，
+            # 比铺 3 组空白让人自己算秒数强。
+            duration = 600
         stamp = now_str()
         start = repository.next_set_index(conn, session_id, exercise_id)
         for offset in range(sets):
@@ -637,6 +793,8 @@ def add_session_exercise(cfg: Any, session_id: int, payload: Any) -> dict[str, A
                     "set_index": start + offset,
                     "weight": weight,
                     "reps": reps,
+                    "duration_sec": duration,
+                    "distance_m": distance,
                     "done": 0,
                     "rest_sec": rest_sec,
                     "created_at": stamp,
@@ -669,6 +827,8 @@ def add_set(cfg: Any, session_id: int, payload: Any) -> dict[str, Any]:
                 "set_index": repository.next_set_index(conn, session_id, exercise_id),
                 "weight": last["weight"],
                 "reps": last["reps"],
+                "duration_sec": last["duration_sec"],
+                "distance_m": last["distance_m"],
                 "done": 0,
                 "rest_sec": last["rest_sec"],
                 "created_at": now_str(),
@@ -711,7 +871,9 @@ def delete_set(cfg: Any, session_id: int, set_id: int) -> dict[str, Any]:
 def finish_session(cfg: Any, session_id: int, payload: Any) -> dict[str, Any]:
     if payload is not None and not isinstance(payload, dict):
         raise ApiError(400, "请求体必须是 JSON 对象")
-    note = _text((payload or {}).get("note"), "训练备注", MAX_SESSION_NOTE)
+    body = payload or {}
+    note = _text(body.get("note"), "训练备注", MAX_SESSION_NOTE)
+    rpe = _int(body.get("rpe"), "RPE", 0, MAX_RPE, 0)
     with db.connect(cfg.db_path) as conn:
         session = repository.get_session(conn, session_id)
         if not session:
@@ -719,11 +881,35 @@ def finish_session(cfg: Any, session_id: int, payload: Any) -> dict[str, Any]:
         if session["finished_at"]:
             return session_detail(conn, session_id)
         sets = repository.list_sets(conn, session_id)
-        if not any(int(s["reps"]) > 0 for s in sets):
-            raise ApiError(400, "还没有记录任何一组，先填次数再结束")
+        # 「记了一组」的判定要和统计口径一致：次数、时长、距离任一有值即可，
+        # 不然做完一组平板支撑（只有秒数）会被拦下来说「还没记录」。
+        if not any(_has_value(s) for s in sets):
+            raise ApiError(400, "还没有记录任何一组，先填次数或时长再结束")
         repository.update_session(
-            conn, session_id, {"finished_at": now_str(), "note": note}
+            conn, session_id, {"finished_at": now_str(), "note": note, "rpe": rpe}
         )
+        return session_detail(conn, session_id)
+
+
+def update_session_meta(cfg: Any, session_id: int, payload: Any) -> dict[str, Any]:
+    """
+    事后补备注 / 改 RPE（wger 的「记下这次感觉如何」可以回头补）。
+
+    只碰 note 和 rpe 两个字段：组记录是训练时的事实，不该事后改。
+    """
+    if not isinstance(payload, dict):
+        raise ApiError(400, "请求体必须是 JSON 对象")
+    data: dict[str, Any] = {}
+    if "note" in payload:
+        data["note"] = _text(payload.get("note"), "训练备注", MAX_SESSION_NOTE)
+    if "rpe" in payload:
+        data["rpe"] = _int(payload.get("rpe"), "RPE", 0, MAX_RPE, 0)
+    if not data:
+        raise ApiError(400, "没有可修改的字段")
+    with db.connect(cfg.db_path) as conn:
+        if not repository.get_session(conn, session_id):
+            raise ApiError(404, "训练记录不存在")
+        repository.update_session(conn, session_id, data)
         return session_detail(conn, session_id)
 
 
@@ -751,6 +937,340 @@ def list_sessions(cfg: Any, limit: int = 50, offset: int = 0) -> dict[str, Any]:
             item["volume"] = round(float(row["volume"] or 0), 1)
             items.append(item)
     return {"sessions": items}
+
+
+# ---------------------------------------------------------------------------
+# 日历 / 周排期
+# ---------------------------------------------------------------------------
+
+
+def build_calendar(cfg: Any, start: str = "", end: str = "") -> dict[str, Any]:
+    """
+    一段日期区间内的训练、排期和照片数量。
+
+    start/end 都是 YYYY-MM-DD、左闭右开。不传就返回「本月」——
+    前端按需传整月或整周（首页的周视图就是传周一到下周一）。
+
+    区间上限 62 天：日历一次只画一个月，再大前端也画不下，还白拉数据。
+    """
+    if start:
+        start_day = _parse_date(start)
+    else:
+        today = date.today()
+        start_day = today.replace(day=1)
+    if end:
+        end_day = _parse_date(end)
+    else:
+        end_day = (start_day.replace(day=28) + timedelta(days=4)).replace(day=1)
+
+    if end_day <= start_day:
+        raise ApiError(400, "结束日期必须晚于开始日期")
+    if (end_day - start_day).days > 62:
+        raise ApiError(400, "一次最多查 62 天")
+
+    start_s, end_s = start_day.isoformat(), end_day.isoformat()
+
+    with db.connect(cfg.db_path) as conn:
+        sessions = repository.sessions_in_range(conn, start_s, end_s)
+        scheduled = [dict(r) for r in repository.scheduled_days(conn)]
+        photos = [dict(r) for r in repository.list_photos(conn, start_s)]
+
+    plans_by_weekday: dict[int, list[dict[str, Any]]] = {}
+    for item in scheduled:
+        plans_by_weekday.setdefault(int(item["weekday"]), []).append(
+            {
+                "day_id": item["day_id"],
+                "day_name": item["day_name"],
+                "routine_id": item["routine_id"],
+                "routine_name": item["routine_name"],
+                "exercise_count": item["exercise_count"],
+            }
+        )
+
+    sessions_by_day: dict[str, list[dict[str, Any]]] = {}
+    for row in sessions:
+        key = str(row["started_at"])[:10]
+        sessions_by_day.setdefault(key, []).append(
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "started_at": row["started_at"],
+                "finished_at": row["finished_at"],
+                "finished": bool(row["finished_at"]),
+                "volume": round(float(row["volume"] or 0), 1),
+                "set_count": int(row["set_count"] or 0),
+                "duration_min": (
+                    _minutes_between(row["started_at"], row["finished_at"])
+                    if row["finished_at"]
+                    else 0
+                ),
+                "rpe": int(row["rpe"] or 0),
+            }
+        )
+
+    photos_by_day: dict[str, int] = {}
+    for item in photos:
+        if item["day"] < end_s:
+            photos_by_day[item["day"]] = photos_by_day.get(item["day"], 0) + 1
+
+    days: list[dict[str, Any]] = []
+    cursor = start_day
+    while cursor < end_day:
+        key = cursor.isoformat()
+        weekday = cursor.isoweekday()  # 1 = 周一 … 7 = 周日
+        days.append(
+            {
+                "day": key,
+                "weekday": weekday,
+                "sessions": sessions_by_day.get(key, []),
+                "planned": plans_by_weekday.get(weekday, []),
+                "photos": photos_by_day.get(key, 0),
+            }
+        )
+        cursor += timedelta(days=1)
+
+    done = [row for row in sessions if row["finished_at"]]
+    rated = [int(row["rpe"]) for row in done if int(row["rpe"] or 0) > 0]
+    training_days = {str(row["started_at"])[:10] for row in done}
+
+    today_key = today_str()
+    today_entry = next((d for d in days if d["day"] == today_key), None)
+
+    return {
+        "start": start_s,
+        "end": end_s,
+        "today": today_key,
+        "weekday": date.today().isoweekday(),
+        "days": days,
+        "today_plan": today_entry["planned"] if today_entry else [],
+        "today_sessions": today_entry["sessions"] if today_entry else [],
+        "totals": {
+            "sessions": len(done),
+            "training_days": len(training_days),
+            "volume": round(sum(float(r["volume"] or 0) for r in done), 1),
+            "sets": sum(int(r["set_count"] or 0) for r in done),
+            "planned_days": sum(1 for d in days if d["planned"]),
+            "avg_rpe": round(sum(rated) / len(rated), 1) if rated else 0,
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# 进度照片
+# ---------------------------------------------------------------------------
+
+
+def list_photos(cfg: Any, days: int = 0) -> dict[str, Any]:
+    since = ""
+    if days > 0:
+        since = (date.today() - timedelta(days=days)).isoformat()
+    with db.connect(cfg.db_path) as conn:
+        rows = [dict(r) for r in repository.list_photos(conn, since)]
+    return {"photos": rows}
+
+
+def add_photo(cfg: Any, data: bytes, day: str, pose: str, note: str) -> dict[str, Any]:
+    day_value = _parse_date(str(day or "").strip() or today_str()).isoformat()
+    pose_value = str(pose or "").strip() or "正面"
+    if pose_value not in PHOTO_POSES:
+        raise ApiError(400, f"姿势只能是 {list(PHOTO_POSES)}")
+    note_value = _text(note, "备注", MAX_NOTE_LEN)
+    name = media.save_image(cfg.media_dir, data, "photo")
+    with db.connect(cfg.db_path) as conn:
+        photo_id = repository.insert_photo(
+            conn,
+            {
+                "day": day_value,
+                "pose": pose_value,
+                "file": name,
+                "note": note_value,
+                "created_at": now_str(),
+            },
+        )
+        row = repository.get_photo(conn, photo_id)
+        return dict(row) if row else {}
+
+
+def delete_photo(cfg: Any, photo_id: int) -> dict[str, Any]:
+    with db.connect(cfg.db_path) as conn:
+        row = repository.get_photo(conn, photo_id)
+        if not row:
+            raise ApiError(404, "照片不存在")
+        repository.delete_photo(conn, photo_id)
+    media.delete_image(cfg.media_dir, str(row["file"]))
+    return {"deleted": photo_id}
+
+
+# ---------------------------------------------------------------------------
+# 动作示意图
+# ---------------------------------------------------------------------------
+
+
+def set_exercise_image(cfg: Any, exercise_id: int, data: bytes) -> dict[str, Any]:
+    """换图：先写新文件、再改库、最后删旧文件。中途失败最多留一个孤儿文件。"""
+    with db.connect(cfg.db_path) as conn:
+        row = repository.get_exercise(conn, exercise_id)
+        if not row:
+            raise ApiError(404, "动作不存在")
+        old = str(row["image"] or "")
+        name = media.save_image(cfg.media_dir, data, f"ex{exercise_id}")
+        repository.update_exercise(conn, exercise_id, {"image": name})
+        updated = repository.get_exercise(conn, exercise_id)
+    media.delete_image(cfg.media_dir, old)
+    return dict(updated) if updated else {}
+
+
+def clear_exercise_image(cfg: Any, exercise_id: int) -> dict[str, Any]:
+    with db.connect(cfg.db_path) as conn:
+        row = repository.get_exercise(conn, exercise_id)
+        if not row:
+            raise ApiError(404, "动作不存在")
+        old = str(row["image"] or "")
+        repository.update_exercise(conn, exercise_id, {"image": ""})
+        updated = repository.get_exercise(conn, exercise_id)
+    media.delete_image(cfg.media_dir, old)
+    return dict(updated) if updated else {}
+
+
+# ---------------------------------------------------------------------------
+# 饮食记录
+# ---------------------------------------------------------------------------
+
+
+def _totals_of(entries: list[dict[str, Any]]) -> dict[str, float]:
+    return {
+        "kcal": int(sum(int(e["kcal"] or 0) for e in entries)),
+        "protein": round(sum(float(e["protein"] or 0) for e in entries), 1),
+        "carb": round(sum(float(e["carb"] or 0) for e in entries), 1),
+        "fat": round(sum(float(e["fat"] or 0) for e in entries), 1),
+    }
+
+
+def _goals(cfg: Any) -> dict[str, int]:
+    return {"kcal": cfg.kcal_goal, "protein": cfg.protein_goal}
+
+
+def _clean_nutrition(payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise ApiError(400, "请求体必须是 JSON 对象")
+    entry = {
+        "day": _parse_date(str(payload.get("day") or "").strip() or today_str()).isoformat(),
+        "name": _text(payload.get("name"), "食物名", MAX_NAME_LEN),
+        "kcal": _int(payload.get("kcal"), "热量", 0, MAX_KCAL, 0),
+        "protein": _float(payload.get("protein"), "蛋白质", 0, MAX_MACRO, 0),
+        "carb": _float(payload.get("carb"), "碳水", 0, MAX_MACRO, 0),
+        "fat": _float(payload.get("fat"), "脂肪", 0, MAX_MACRO, 0),
+    }
+    if not any(entry[k] > 0 for k in ("kcal", "protein", "carb", "fat")):
+        raise ApiError(400, "热量和三大营养素至少填一项")
+    return entry
+
+
+def nutrition_day(cfg: Any, day: str = "") -> dict[str, Any]:
+    day_value = _parse_date(str(day or "").strip() or today_str()).isoformat()
+    with db.connect(cfg.db_path) as conn:
+        entries = [dict(r) for r in repository.list_nutrition_entries(conn, day_value)]
+        presets = [dict(r) for r in repository.list_food_presets(conn)]
+    return {
+        "day": day_value,
+        "entries": entries,
+        "totals": _totals_of(entries),
+        "goals": _goals(cfg),
+        "presets": presets,
+    }
+
+
+def nutrition_report(cfg: Any, days: int = 30) -> dict[str, Any]:
+    days = max(1, min(days, 365))
+    today = date.today()
+    start_day = today - timedelta(days=days - 1)
+    start, end = start_day.isoformat(), (today + timedelta(days=1)).isoformat()
+    with db.connect(cfg.db_path) as conn:
+        by_day = repository.nutrition_by_day(conn, start, end)
+
+    series = []
+    logged = 0
+    cursor = start_day
+    while cursor <= today:
+        key = cursor.isoformat()
+        point = by_day.get(key) or {"kcal": 0, "protein": 0.0, "carb": 0.0, "fat": 0.0}
+        if point["kcal"] or point["protein"] or point["carb"] or point["fat"]:
+            logged += 1
+        series.append({"day": key, **point})
+        cursor += timedelta(days=1)
+
+    # 平均只按「记过的天」算：把没记的 0 也算进去，平均热量会假性偏低
+    def avg(key: str) -> float:
+        if not logged:
+            return 0.0
+        return round(sum(float(p[key]) for p in series) / logged, 1)
+
+    return {
+        "days": days,
+        "start": start,
+        "end": today.isoformat(),
+        "logged_days": logged,
+        "series": series,
+        "avg": {
+            "kcal": round(avg("kcal")),
+            "protein": avg("protein"),
+            "carb": avg("carb"),
+            "fat": avg("fat"),
+        },
+        "goals": _goals(cfg),
+    }
+
+
+def add_nutrition_entry(cfg: Any, payload: Any) -> dict[str, Any]:
+    data = _clean_nutrition(payload)
+    data["created_at"] = now_str()
+    with db.connect(cfg.db_path) as conn:
+        repository.insert_nutrition_entry(conn, data)
+    return nutrition_day(cfg, data["day"])
+
+
+def delete_nutrition_entry(cfg: Any, entry_id: int) -> dict[str, Any]:
+    with db.connect(cfg.db_path) as conn:
+        row = repository.get_nutrition_entry(conn, entry_id)
+        if not row:
+            raise ApiError(404, "这条饮食记录不存在")
+        repository.delete_nutrition_entry(conn, entry_id)
+        day = str(row["day"])
+    return nutrition_day(cfg, day)
+
+
+def create_food_preset(cfg: Any, payload: Any) -> dict[str, Any]:
+    """常用食物：同名覆盖（改数字就再存一次），省得先删后建。"""
+    if not isinstance(payload, dict):
+        raise ApiError(400, "请求体必须是 JSON 对象")
+    name = _text(payload.get("name"), "食物名", MAX_NAME_LEN, required=True)
+    data = {
+        "name": name,
+        "kcal": _int(payload.get("kcal"), "热量", 0, MAX_KCAL, 0),
+        "protein": _float(payload.get("protein"), "蛋白质", 0, MAX_MACRO, 0),
+        "carb": _float(payload.get("carb"), "碳水", 0, MAX_MACRO, 0),
+        "fat": _float(payload.get("fat"), "脂肪", 0, MAX_MACRO, 0),
+    }
+    with db.connect(cfg.db_path) as conn:
+        existing = repository.find_food_preset_by_name(conn, name)
+        if existing:
+            repository.update_food_preset(conn, int(existing["id"]), data)
+            preset_id = int(existing["id"])
+        else:
+            data["created_at"] = now_str()
+            preset_id = repository.insert_food_preset(conn, data)
+    return {"id": preset_id, "presets": [dict(r) for r in list_food_presets_rows(cfg)]}
+
+
+def list_food_presets_rows(cfg: Any) -> list[Any]:
+    with db.connect(cfg.db_path) as conn:
+        return repository.list_food_presets(conn)
+
+
+def delete_food_preset(cfg: Any, preset_id: int) -> dict[str, Any]:
+    with db.connect(cfg.db_path) as conn:
+        repository.delete_food_preset(conn, preset_id)
+    return {"deleted": preset_id, "presets": [dict(r) for r in list_food_presets_rows(cfg)]}
 
 
 # ---------------------------------------------------------------------------
@@ -906,6 +1426,8 @@ def build_report(cfg: Any, days: int) -> dict[str, Any]:
             }
         )
 
+    rated = [int(s["rpe"]) for s in sessions if s["finished_at"] and int(s["rpe"] or 0) > 0]
+
     return {
         "days": days,
         "start": start[:10],
@@ -914,6 +1436,8 @@ def build_report(cfg: Any, days: int) -> dict[str, Any]:
         "total_volume": round(total_volume, 1),
         "total_sets": total_sets,
         "avg_duration_min": round(sum(durations) / len(durations)) if durations else 0,
+        # 平均主观强度只统计「评过的」训练：没评的算 0 会把曲线拉平
+        "avg_rpe": round(sum(rated) / len(rated), 1) if rated else 0,
         "series": series,
         "muscles": muscles,
         "prs": top_prs,
@@ -950,11 +1474,22 @@ def import_all(cfg: Any, payload: Any) -> dict[str, Any]:
         "sessions",
         "session_sets",
         "body_metrics",
+        "progress_photos",
+        "nutrition_entries",
+        "food_presets",
         "meta",
     }
     if not (known & set(payload.keys())):
         raise ApiError(400, "这不是我的奋斗的备份文件")
-    for table in ("exercises", "routines", "sessions", "body_metrics"):
+    for table in (
+        "exercises",
+        "routines",
+        "sessions",
+        "body_metrics",
+        "progress_photos",
+        "nutrition_entries",
+        "food_presets",
+    ):
         if table in payload and not isinstance(payload[table], list):
             raise ApiError(400, f"{table} 必须是数组")
 

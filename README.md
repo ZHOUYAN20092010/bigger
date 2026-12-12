@@ -3,6 +3,9 @@
 HA 加载项形式的力量训练记录 App。做成和 wger 类似的闭环：**编计划 → 开练 → 逐组记录 → 看统计**，
 数据全在自己家里（SQLite 落在 HA 的 `/data`），不连任何外部服务。
 
+0.2.0 照着 wger 补齐了四处：**训练日历**（训练日绑星期几、月历看排期）、**进度照片**（按月对比）、
+**饮食记录**（热量与三大营养素）、**训练体验**（静态按秒 / 有氧按米、RPE、自动加重建议、动作示意图）。
+
 技术栈沿用「过期啦」和「食记」那套：aiohttp + SQLite 后端，Vue 3 + TS + Vite PWA 前端，
 一个容器同时出接口和页面，走 Supervisor ingress 嵌进 HA 侧栏。
 
@@ -12,13 +15,16 @@ HA 加载项形式的力量训练记录 App。做成和 wger 类似的闭环：*
 
 | 模块 | 内容 |
 | --- | --- |
-| 今日 | 本周训练进度环、连续天数、最近体重、直接开工（按计划某一天或空白训练）、未结束训练提醒 |
-| 计划 | 多套计划，每套若干个训练日，每天若干动作（组数 / 次数 / 重量 / 休息秒数） |
-| 训练 | 逐组填重量和次数，勾完成，自动休息倒计时，训练中增删动作和组，结束写备注 |
+| 今日 | 本周训练进度环、连续天数、最近体重、**今天该练**（按排期）、直接开工、未结束训练提醒 |
+| 计划 | 多套计划，每套若干个训练日，每天若干动作（组数 / 次数 / 重量 / 休息秒数）；**训练日可排在星期几** |
+| 训练 | 逐组填重量次数，**静态动作按秒、有氧按米**，勾完成，自动休息倒计时，训练中增删动作和组，结束写备注与 **RPE** |
+| 日历 | 月历 + 本周七天条：哪天练过、哪天排了计划、哪张照片拍在这天；点计划直接开练 |
+| 照片 | 进度照片墙，按月分组，选两张并排对比并算相隔天数（wger 的 photo log） |
+| 饮食 | 按天记热量与三大营养素，常用食物一键添加，近 14 天热量柱图，对着目标算还能吃多少 |
 | 记录 | 按月分组的训练历史，点进去看每一组，可删除 |
-| 统计 | 4/12/26 周窗口：训练次数、总容量、总组数、平均时长、每日容量柱图、肌群组数分布、个人纪录（含估算 1RM） |
+| 统计 | 4/12/26 周窗口：训练次数、总容量、总组数、平均时长、平均 RPE、每日容量柱图、肌群组数分布、个人纪录（含估算 1RM） |
 | 身体 | 体重 / 体脂 / 腰围 / 胸围 / 臂围 / 腿围，体重趋势折线图，按日期覆盖写入 |
-| 动作库 | 预置 39 个常见动作（胸背腿肩臂核心），可增删改，自带搜索与肌群筛选 |
+| 动作库 | 预置 39 个常见动作（胸背腿肩臂核心），可增删改，自带搜索与肌群筛选，**可上传示意图** |
 | 备份 | 全量导出 JSON / 导入覆盖 |
 | HA | 自动推送 5 个传感器：本周训练次数、连续天数、最近体重、上次训练、累计训练 |
 
@@ -40,15 +46,17 @@ bigger/
 │   ├── db.py              SQLite 连接、WAL、建表与增量迁移
 │   ├── repository.py      纯 SQL，不掺业务判断
 │   ├── service.py         业务规则、校验、汇总口径
+│   ├── media.py           图片落盘与校验（魔数判类型、自建文件名、限 8MB）
 │   ├── routes.py          HTTP 层：只做入参解析和错误映射
 │   ├── ha_bridge.py       推 sensor.bigger_* 到 HA Core
 │   └── errors.py          AppError → JSON 错误体
 └── frontend/
     ├── src/style.css      设计系统（浅/深两套变量 + 公共组件类）
-    ├── src/api/client.ts  带 ingress 前缀的 fetch 封装
+    ├── src/api/client.ts  带 ingress 前缀的 fetch 封装（含 multipart 上传）
     ├── src/utils/base.ts  ingress 前缀解析
+    ├── src/utils/image.ts 上传前在浏览器里压图（长边 1400 / JPEG 0.85）
     ├── src/components/    SideRail / TabBar / AppSheet / ExercisePicker
-    └── src/views/         Home / Routines / RoutineEdit / Session / History / Stats / Body / Exercises / Settings
+    └── src/views/         Home / Routines / RoutineEdit / Session / History / Stats / Body / Exercises / Settings / Calendar / Photos / Nutrition
 ```
 
 后端分层是硬的：**routes 不写 SQL，repository 不做判断，service 不碰 HTTP**。
@@ -165,9 +173,11 @@ GET    /api/exercises?q=&muscle=    动作库
 POST   /api/exercises
 PATCH  /api/exercises/{id}
 DELETE /api/exercises/{id}          被计划或记录引用时拒绝删除
+POST   /api/exercises/{id}/image    上传示意图（multipart，字段名 file）
+DELETE /api/exercises/{id}/image    删除示意图
 
-GET    /api/routines                计划列表（带训练日和动作数）
-POST   /api/routines                新建（days 里可一次性带动作）
+GET    /api/routines                计划列表（带训练日、每个训练日的动作数）
+POST   /api/routines                新建（days 里可一次性带动作与 weekday）
 GET    /api/routines/{id}           计划详情
 PUT    /api/routines/{id}           覆盖式更新
 DELETE /api/routines/{id}
@@ -175,32 +185,55 @@ DELETE /api/routines/{id}
 GET    /api/sessions?limit=         训练历史
 POST   /api/sessions                {day_id} 按计划开练，不传 day_id 则空白训练
 GET    /api/sessions/active         当前未结束的训练
-GET    /api/sessions/{id}           详情（动作分组 + 每组）
-POST   /api/sessions/{id}/finish    结束，可带 note
+GET    /api/sessions/{id}           详情（动作分组 + 每组 + 加重建议）
+PATCH  /api/sessions/{id}           事后改备注 / RPE
+POST   /api/sessions/{id}/finish    结束，可带 note 与 rpe
 POST   /api/sessions/{id}/exercises 训练中加动作
 POST   /api/sessions/{id}/sets      加一组
-PATCH  /api/sessions/{id}/sets/{sid} 改重量 / 次数 / 完成状态
+PATCH  /api/sessions/{id}/sets/{sid} 改重量 / 次数 / 时长 / 距离 / 完成状态
 DELETE /api/sessions/{id}/sets/{sid}
+
+GET    /api/calendar?start=&end=    日历（左闭右开，最多 62 天，带本周排期与合计）
+GET    /api/photos                  进度照片（倒序）
+POST   /api/photos                  上传（multipart：file + day + pose + note）
+DELETE /api/photos/{id}             连同 /data/media 里的文件一起删
+GET    /api/nutrition?day=          某天的饮食记录 + 常用食物
+GET    /api/nutrition/report?days=  近 N 天每天的热量合计与平均
+POST   /api/nutrition/entries       加一条
+DELETE /api/nutrition/entries/{id}
+POST   /api/nutrition/presets       存为常用（同名覆盖）
+DELETE /api/nutrition/presets/{id}
 
 GET    /api/body                    身体数据（倒序）
 POST   /api/body                    按 day 覆盖写入
 GET    /api/stats                   今日页和设置页用的汇总
 GET    /api/stats/report?days=84    统计页报表
-GET    /api/export                  全量导出
+GET    /api/export                  全量导出（不含图片文件）
 POST   /api/import                  全量导入（覆盖）
 ```
 
-口径说明：**容量 = 重量 × 次数**，只统计已勾完成的组；**有效组** 指次数 > 0 的组；
-连续天数按「有训练的自然日」连续计算，中断一天即清零。
+口径说明：
+
+- **容量 = 重量 × 次数**，只统计已勾完成的组；有氧（按米）和静态（按秒）不计容量。
+- **有效组** = 次数、时长、距离**任一 > 0** 的组。这条口径只写在 `repository.VALID_SET` 一处，
+  所有聚合 SQL 都插值它，别再手写 `reps > 0`。
+- **加重建议**：同一个训练日、上一次已结束的训练里目标组数全部做满目标次数，才建议加一个步长
+  （杠铃 / 器械 2.5 kg，哑铃 / 壶铃 2.0 kg，自重 / 弹力带不给建议）。
+- 连续天数按「有训练的自然日」连续计算，中断一天即清零。
+- **RPE** 1–10，0 表示没评；平均 RPE 只按评过的场次算。
 
 ---
 
 ## 6. 数据与备份
 
 - 数据库：加载项内 `/data/bigger.db`（HA 的加载项数据卷，升级加载项不会丢）。
-- 备份：设置页「导出备份」下载一个 JSON，含动作库、计划、训练记录、身体数据；
-  「导入备份」是覆盖式，会先清空现有数据。
-- 升级加载项前想更稳，直接把 `/data/bigger.db` 拷出来。
+- 图片：`/data/media/`（动作示意图 `ex<id>_*.jpg|png|webp`、进度照片 `photo_*.jpg|png|webp`）。
+  `MEDIA_DIR` 不配时默认取**数据库同级目录**，所以加载项里天然落在持久卷上。
+- 饮食目标：`kcal_goal`（默认 2200）、`protein_goal`（默认 140 g），在加载项配置页改。
+- 备份：设置页「导出备份」下载一个 JSON，含动作库、计划、训练记录、身体数据、进度照片**元信息**、
+  饮食记录与常用食物；「导入备份」是覆盖式，会先清空现有数据。
+  **图片文件不在 JSON 里**——它们体积大且是二进制，单独去 `/data/media` 拷。
+- 升级加载项前想更稳，直接把 `/data/bigger.db` 和 `/data/media/` 一起拷出来。
 
 ---
 
@@ -246,6 +279,19 @@ POST   /api/import                  全量导入（覆盖）
   和 `SideRail.vue` 的 `tabs`。
 - 列表页的分组标题必须和它那一组列表在**同一个循环**里，拆成两个 `v-for` 会把所有标题先排出来
   （记录页踩过）。
+
+### 图片（0.2.0 起）
+
+- 上传一律走 `backend/media.py`：**按文件魔数判类型**（JPEG / PNG / WebP），文件名自己生成
+  （`<前缀>_<uuid12>.<扩展名>`），**不要用客户端传上来的文件名**，也别信 `Content-Type`。
+- 一个文件只写一次：先写新文件 → 改库 → 再删旧文件。反过来一旦中间失败，库里就指着一个不存在的图。
+- 删动作 / 删进度照片要连带删文件；`delete_image` 对含 `/`、`\`、`..` 的名字直接忽略。
+- `/media/{name}` 静态路由必须注册在 **SPA catch-all 之前**，否则会被回退成 `index.html`（图片全变 HTML）。
+- 前端 `<img>` 一律 `assetUrl('/media/...')`，`fetch` 一律 `API_BASE`——ingress 前缀得补上。
+- 上传前在浏览器里压一刀（`utils/image.ts`，长边 1400 / JPEG 0.85）。原图动辄 5MB，
+  家里 NAS 存几百张很快就难看。
+- 前端 multipart 不能走 `api.post`（它会 `JSON.stringify` 成 `{}`），用 `api.upload`，
+  且**不要手写 `Content-Type`**，否则 boundary 丢了。
 
 ---
 

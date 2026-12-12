@@ -86,10 +86,29 @@ async function readError(res: Response): Promise<string> {
   }
 }
 
+/**
+ * multipart 上传（图片）。
+ *
+ * 不能走 request()：那里固定把 body JSON.stringify 并加 Content-Type，
+ * 会把 FormData 序列化成 "{}" 后端直接回「没有收到图片文件」。
+ * Content-Type 也不能手写，必须让浏览器带上 multipart 的 boundary。
+ */
+async function upload<T>(path: string, form: FormData): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+    body: form,
+  })
+  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  if (res.status === 204) return undefined as T
+  return (await res.json()) as T
+}
+
 export const api = {
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body?: unknown) => request<T>(path, { method: 'POST', body }),
   put: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PUT', body }),
   patch: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PATCH', body }),
   del: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+  upload,
 }

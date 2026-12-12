@@ -1,5 +1,5 @@
 name: 我的奋斗
-version: "0.1.2"
+version: "0.2.0"
 slug: bigger
 description: 力量训练记录与统计（Vue 3 PWA + aiohttp + SQLite）
 arch:
@@ -20,10 +20,14 @@ ports_description:
   8102/tcp: Web 入口（手机和电脑都走这个端口，建议反代到独立子域名）
 options:
   week_goal: 4
+  kcal_goal: 2200
+  protein_goal: 140
   ha_url: ""
   ha_token: ""
 schema:
   week_goal: int(1,14)
+  kcal_goal: int(800,8000)
+  protein_goal: int(20,500)
   ha_url: str?
   ha_token: password?
 build:

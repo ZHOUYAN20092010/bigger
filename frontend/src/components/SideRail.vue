@@ -31,8 +31,11 @@ const tabs = [
   },
 ]
 
-/** 不在底栏、但桌面上值得直连的两页。手机上它们从首页/我的点进去。 */
+/** 不在底栏、但桌面上值得直连的几页。手机上它们从首页/我的点进去。 */
 const extras = [
+  { to: '/calendar', label: '训练日历', icon: 'M4 7h16M4 7v12h16V7M8 3v4M16 3v4M8 12h3M13 12h3M8 16h3' },
+  { to: '/photos', label: '进度照片', icon: 'M4 6h16v12H4zM8 10a1.5 1.5 0 1 0 0-.01M4 17l5-5 4 4 3-3 4 4' },
+  { to: '/nutrition', label: '饮食记录', icon: 'M6 3v8a3 3 0 0 0 6 0V3M9 11v10M17 3c-1.5 2-2 4-2 6v3h4v-3c0-2-.5-4-2-6ZM17 12v9' },
   { to: '/exercises', label: '动作库', icon: 'M6.5 6.5v11M17.5 6.5v11M9 9h6v6H9z' },
   { to: '/body', label: '身体数据', icon: 'M4 19V9M10 19V5M16 19v-6M22 19h-2' },
 ]

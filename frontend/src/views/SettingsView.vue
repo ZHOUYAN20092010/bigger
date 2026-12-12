@@ -114,6 +114,30 @@ async function onFile(event: Event) {
         <span class="list-value">体重 / 围度</span>
         <span class="chev" aria-hidden="true" />
       </RouterLink>
+      <RouterLink class="list-link" to="/calendar">
+        <span class="list-icon icon-blue">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 7v12h16V7M8 3v4M16 3v4M8 12h3M13 12h3" /></svg>
+        </span>
+        <span class="list-label">训练日历</span>
+        <span class="list-value">哪天练了 / 该练</span>
+        <span class="chev" aria-hidden="true" />
+      </RouterLink>
+      <RouterLink class="list-link" to="/photos">
+        <span class="list-icon icon-orange">
+          <svg viewBox="0 0 24 24"><path d="M4 6h16v12H4zM4 17l5-5 4 4 3-3 4 4" /></svg>
+        </span>
+        <span class="list-label">进度照片</span>
+        <span class="list-value">时间线对比</span>
+        <span class="chev" aria-hidden="true" />
+      </RouterLink>
+      <RouterLink class="list-link" to="/nutrition">
+        <span class="list-icon icon-green">
+          <svg viewBox="0 0 24 24"><path d="M6 3v8a3 3 0 0 0 6 0V3M9 11v10M17 3c-1.5 2-2 4-2 6v3h4v-3c0-2-.5-4-2-6ZM17 12v9" /></svg>
+        </span>
+        <span class="list-label">饮食记录</span>
+        <span class="list-value">热量 / 蛋白</span>
+        <span class="chev" aria-hidden="true" />
+      </RouterLink>
       <RouterLink class="list-link" to="/stats">
         <span class="list-icon icon-orange">
           <svg viewBox="0 0 24 24"><path d="M5 19v-7M12 19V5M19 19v-4" /></svg>
@@ -154,7 +178,8 @@ async function onFile(event: Event) {
       {{ message }}
     </p>
     <p class="settings-note">
-      备份包含动作库、计划、训练记录、身体数据。图片类数据目前没有，所以文件很小。
+      备份包含动作库、计划、训练记录、身体数据、饮食记录和照片索引。
+      照片和示意图的图片文件不在 JSON 里（它们存在 /data/media），换机器时要把这个目录一起拷走。
     </p>
 
     <div class="list-caption"><span>Home Assistant</span></div>
@@ -190,7 +215,7 @@ async function onFile(event: Event) {
     </div>
 
     <p class="settings-note" style="margin-top: 24px; text-align: center; opacity: 0.65">
-      我的奋斗 0.1.0 · 数据存在本机 SQLite，不上传任何服务器
+      我的奋斗 0.2.0 · 数据存在本机 SQLite，不上传任何服务器
     </p>
   </section>
 </template>

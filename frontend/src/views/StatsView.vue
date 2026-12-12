@@ -215,6 +215,7 @@ watch(range, load)
       <p class="settings-note">
         累计 {{ report.lifetime_sessions }} 次训练 · {{ fmtVolume(report.lifetime_volume) }} kg 容量
         <template v-if="report.avg_duration_min"> · 平均 {{ fmtDuration(report.avg_duration_min) }}</template>
+        <template v-if="report.avg_rpe"> · 平均 RPE {{ report.avg_rpe }}</template>
       </p>
       <p class="settings-note" style="opacity: 0.7">数据自 {{ fmtDate(report.start) }} 起</p>
     </template>

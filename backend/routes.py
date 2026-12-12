@@ -63,6 +63,32 @@ def _query_int(request: web.Request, name: str, default: int = 0) -> int:
         raise ApiError(400, f"{name} 必须是整数") from exc
 
 
+async def _upload(request: web.Request) -> tuple[bytes, dict[str, str]]:
+    """
+    读 multipart 上传：返回 (图片字节, 其余文本字段)。
+
+    图片字段固定叫 file；文本字段原样收进 dict（day / pose / note）。
+    不用 request.post()：它会把文件先落到临时目录再给你一个 FileField，
+    多一步 IO 还要自己清理，这里直接读字节更省事（上限由 client_max_size 兜着）。
+    """
+    if not request.content_type.startswith("multipart/"):
+        raise ApiError(400, "请用 multipart/form-data 上传图片")
+    reader = await request.multipart()
+    data = b""
+    fields: dict[str, str] = {}
+    while True:
+        part = await reader.next()
+        if part is None:
+            break
+        if part.name == "file":
+            data = await part.read()
+        else:
+            fields[part.name] = await part.text()
+    if not data:
+        raise ApiError(400, "没有收到图片文件")
+    return data, fields
+
+
 # ---------------------------------------------------------------------------
 # HA 传感器同步：写操作之后异步推，不拖慢响应
 # ---------------------------------------------------------------------------
@@ -139,6 +165,20 @@ async def delete_exercise(request: web.Request) -> web.Response:
     return web.json_response(result)
 
 
+async def set_exercise_image(request: web.Request) -> web.Response:
+    """POST /api/exercises/{id}/image —— multipart 上传动作示意图（JPEG/PNG/WebP，≤8MB）。"""
+    data, _ = await _upload(request)
+    return web.json_response(
+        service.set_exercise_image(_cfg(request), _path_id(request, "exercise_id"), data)
+    )
+
+
+async def clear_exercise_image(request: web.Request) -> web.Response:
+    return web.json_response(
+        service.clear_exercise_image(_cfg(request), _path_id(request, "exercise_id"))
+    )
+
+
 # ---------------------------------------------------------------------------
 # 训练计划
 # ---------------------------------------------------------------------------
@@ -197,8 +237,17 @@ async def start_session(request: web.Request) -> web.Response:
 
 
 async def finish_session(request: web.Request) -> web.Response:
-    """POST /api/sessions/{id}/finish —— 结束并写备注。"""
+    """POST /api/sessions/{id}/finish —— 结束并写备注、RPE。"""
     result = service.finish_session(
+        _cfg(request), _path_id(request, "session_id"), await _json(request)
+    )
+    _queue_push(request)
+    return web.json_response(result)
+
+
+async def update_session(request: web.Request) -> web.Response:
+    """PATCH /api/sessions/{id} —— 事后补备注 / 改 RPE。"""
+    result = service.update_session_meta(
         _cfg(request), _path_id(request, "session_id"), await _json(request)
     )
     _queue_push(request)
@@ -265,6 +314,84 @@ async def delete_body(request: web.Request) -> web.Response:
 
 
 # ---------------------------------------------------------------------------
+# 日历 / 进度照片 / 饮食
+# ---------------------------------------------------------------------------
+
+
+async def get_calendar(request: web.Request) -> web.Response:
+    """GET /api/calendar?start=YYYY-MM-DD&end=YYYY-MM-DD —— 不传就是本月。"""
+    return web.json_response(
+        service.build_calendar(
+            _cfg(request),
+            request.query.get("start", ""),
+            request.query.get("end", ""),
+        )
+    )
+
+
+async def list_photos(request: web.Request) -> web.Response:
+    """GET /api/photos?days=90 —— 0 或不传 = 全部。"""
+    return web.json_response(
+        service.list_photos(_cfg(request), max(0, _query_int(request, "days", 0)))
+    )
+
+
+async def add_photo(request: web.Request) -> web.Response:
+    """POST /api/photos —— multipart：file + day + pose + note。"""
+    data, fields = await _upload(request)
+    photo = service.add_photo(
+        _cfg(request),
+        data,
+        fields.get("day", ""),
+        fields.get("pose", ""),
+        fields.get("note", ""),
+    )
+    return web.json_response(photo, status=201)
+
+
+async def delete_photo(request: web.Request) -> web.Response:
+    return web.json_response(service.delete_photo(_cfg(request), _path_id(request, "photo_id")))
+
+
+async def get_nutrition(request: web.Request) -> web.Response:
+    """GET /api/nutrition?day=YYYY-MM-DD —— 某天的条目、合计、目标、常用食物。"""
+    return web.json_response(service.nutrition_day(_cfg(request), request.query.get("day", "")))
+
+
+async def get_nutrition_report(request: web.Request) -> web.Response:
+    """GET /api/nutrition/report?days=30 —— 趋势与平均。"""
+    return web.json_response(
+        service.nutrition_report(_cfg(request), max(1, _query_int(request, "days", 30)))
+    )
+
+
+async def add_nutrition_entry(request: web.Request) -> web.Response:
+    return web.json_response(service.add_nutrition_entry(_cfg(request), await _json(request)), status=201)
+
+
+async def delete_nutrition_entry(request: web.Request) -> web.Response:
+    return web.json_response(
+        service.delete_nutrition_entry(_cfg(request), _path_id(request, "entry_id"))
+    )
+
+
+async def list_food_presets(request: web.Request) -> web.Response:
+    return web.json_response(
+        {"presets": [dict(r) for r in service.list_food_presets_rows(_cfg(request))]}
+    )
+
+
+async def create_food_preset(request: web.Request) -> web.Response:
+    return web.json_response(service.create_food_preset(_cfg(request), await _json(request)), status=201)
+
+
+async def delete_food_preset(request: web.Request) -> web.Response:
+    return web.json_response(
+        service.delete_food_preset(_cfg(request), _path_id(request, "preset_id"))
+    )
+
+
+# ---------------------------------------------------------------------------
 # 统计与备份
 # ---------------------------------------------------------------------------
 
@@ -317,6 +444,9 @@ def register(app: web.Application) -> None:
     router.add_patch("/api/exercises/{exercise_id}", update_exercise)
     router.add_put("/api/exercises/{exercise_id}", update_exercise)
     router.add_delete("/api/exercises/{exercise_id}", delete_exercise)
+    # 图片单独一条：JSON 接口不碰二进制，上传/删除各一个动词
+    router.add_post("/api/exercises/{exercise_id}/image", set_exercise_image)
+    router.add_delete("/api/exercises/{exercise_id}/image", clear_exercise_image)
 
     router.add_get("/api/routines", list_routines)
     router.add_post("/api/routines", create_routine)
@@ -329,6 +459,7 @@ def register(app: web.Application) -> None:
     router.add_post("/api/sessions", start_session)
     router.add_get("/api/sessions/active", get_active_session)
     router.add_get("/api/sessions/{session_id}", get_session)
+    router.add_patch("/api/sessions/{session_id}", update_session)
     router.add_delete("/api/sessions/{session_id}", delete_session)
     router.add_post("/api/sessions/{session_id}/finish", finish_session)
     router.add_post("/api/sessions/{session_id}/exercises", add_session_exercise)
@@ -339,6 +470,20 @@ def register(app: web.Application) -> None:
     router.add_get("/api/body", list_body)
     router.add_post("/api/body", upsert_body)
     router.add_delete("/api/body/{body_id}", delete_body)
+
+    router.add_get("/api/calendar", get_calendar)
+
+    router.add_get("/api/photos", list_photos)
+    router.add_post("/api/photos", add_photo)
+    router.add_delete("/api/photos/{photo_id}", delete_photo)
+
+    router.add_get("/api/nutrition", get_nutrition)
+    router.add_get("/api/nutrition/report", get_nutrition_report)
+    router.add_post("/api/nutrition/entries", add_nutrition_entry)
+    router.add_delete("/api/nutrition/entries/{entry_id}", delete_nutrition_entry)
+    router.add_get("/api/nutrition/presets", list_food_presets)
+    router.add_post("/api/nutrition/presets", create_food_preset)
+    router.add_delete("/api/nutrition/presets/{preset_id}", delete_food_preset)
 
     router.add_get("/api/stats", get_stats)
     router.add_get("/api/stats/report", get_report)

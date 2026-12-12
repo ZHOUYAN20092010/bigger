@@ -8,6 +8,7 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
     PORT=8102 \
     DB_PATH=/data/bigger.db \
+    MEDIA_DIR=/data/media \
     STATIC_DIR=/app/static
 
 WORKDIR /app

@@ -278,6 +278,36 @@ def _setup_static(app: web.Application, static_dir: str) -> None:
     log.info("serving static from %s", root)
 
 
+def _setup_media(app: web.Application, media_dir: str) -> None:
+    """
+    托管上传的图片（动作示意图、进度照片）。
+
+    必须挂在 SPA catch-all 之前：先注册的路由优先，
+    否则 /media/x.jpg 会被 spa_handler 当成前端路由，回一段 HTML 让 <img> 破图。
+
+    文件名在写库时已经生成过（随机串 + 白名单后缀），这里再挡一次
+    路径分隔符和 ".."，防止有人手工构造请求读到目录外的文件。
+    """
+    root = Path(media_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    root_resolved = root.resolve()
+
+    async def media_handler(request: web.Request) -> web.StreamResponse:
+        name = request.match_info.get("name", "")
+        if not name or "/" in name or "\\" in name or ".." in name:
+            raise web.HTTPNotFound()
+        target = (root / name).resolve()
+        if root_resolved not in target.parents or not target.is_file():
+            raise web.HTTPNotFound()
+        response = web.FileResponse(target)
+        # 文件名带随机串，内容不会原地改；换图会生成新文件名，可以长缓存
+        response.headers["Cache-Control"] = "public, max-age=604800"
+        return response
+
+    app.router.add_get("/media/{name}", media_handler)
+    log.info("serving media from %s", root)
+
+
 async def _on_startup(app: web.Application) -> None:
     """启动钩子：只打一行启动摘要，不打印令牌。"""
     cfg: config.Config = app["cfg"]
@@ -324,6 +354,7 @@ def create_app(cfg: config.Config) -> web.Application:
     )
     app["cfg"] = cfg
     routes.register(app)
+    _setup_media(app, cfg.media_dir)
     _setup_static(app, cfg.static_dir)
     app.on_startup.append(_on_startup)
     return app

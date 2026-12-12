@@ -53,7 +53,13 @@ class Config:
     port: int
     db_path: str
     static_dir: str
+    # 图片落盘目录（动作示意图、进度照片）。默认跟着数据库走：
+    # 加载项内 DB 在 /data，图片自然是 /data/media；本地开发落在 backend/data/media。
+    media_dir: str
     week_goal: int
+    # 饮食页的目标值：热量 kcal、蛋白质 g。超了不报警，只是进度条满格变橙。
+    kcal_goal: int
+    protein_goal: int
     ha_url: str
     ha_token: str
     cors_origins: tuple[str, ...]
@@ -103,6 +109,11 @@ def load() -> Config:
     ha_url = text("HA_URL", "ha_url").rstrip("/")
     ha_token = text("HA_TOKEN", "ha_token")
 
+    db_path = text("DB_PATH", "db_path", str(BASE_DIR / "data" / "bigger.db"))
+    # 图片目录默认是数据库所在目录下的 media —— 加载项里 DB 在 /data，
+    # 这个默认值就自动落在持久卷上，不需要在 config.yaml 里再配一项。
+    media_dir = text("MEDIA_DIR", "media_dir", str(Path(db_path).parent / "media"))
+
     # 加载项内部可直接走 Supervisor 代理，免去手填长期令牌
     supervisor_token = os.getenv("SUPERVISOR_TOKEN", "").strip()
     if not ha_url and supervisor_token:
@@ -111,12 +122,15 @@ def load() -> Config:
 
     cfg = Config(
         port=integer("PORT", "port", 8102),
-        db_path=text("DB_PATH", "db_path", str(BASE_DIR / "data" / "bigger.db")),
+        db_path=db_path,
         # 加载项内 dist 在 /app/static；本地默认读 frontend/dist
         static_dir=text(
             "STATIC_DIR", "static_dir", str(BASE_DIR.parent / "frontend" / "dist")
         ),
+        media_dir=media_dir,
         week_goal=integer("WEEK_GOAL", "week_goal", 4),
+        kcal_goal=integer("KCAL_GOAL", "kcal_goal", 2200),
+        protein_goal=integer("PROTEIN_GOAL", "protein_goal", 140),
         ha_url=ha_url,
         ha_token=ha_token,
         cors_origins=_env_list("CORS_ORIGINS"),
@@ -127,6 +141,10 @@ def load() -> Config:
         raise ConfigError(f"PORT 超出范围：{cfg.port}")
     if not 1 <= cfg.week_goal <= 14:
         raise ConfigError("WEEK_GOAL 需在 1 ~ 14 之间")
+    if not 800 <= cfg.kcal_goal <= 8000:
+        raise ConfigError("KCAL_GOAL 需在 800 ~ 8000 之间")
+    if not 20 <= cfg.protein_goal <= 500:
+        raise ConfigError("PROTEIN_GOAL 需在 20 ~ 500 之间")
     if cfg.ha_url and not cfg.ha_url.startswith(("http://", "https://")):
         raise ConfigError("HA_URL 必须以 http:// 或 https:// 开头")
 

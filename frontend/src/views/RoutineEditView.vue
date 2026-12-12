@@ -14,17 +14,39 @@ import { api } from '@/api/client'
 import AppSheet from '@/components/AppSheet.vue'
 import ExercisePicker from '@/components/ExercisePicker.vue'
 import { useAppStore } from '@/stores/app'
-import type { Exercise, RoutineDetail } from '@/types'
+import type { Exercise, Measure, RoutineDetail } from '@/types'
 import { fmtWeight } from '@/utils/format'
+
+/** 计量方式的中文名，列表行和弹层都用这一份 */
+const MEASURE_LABEL: Record<Measure, string> = {
+  weight: '重量 × 次数',
+  time: '每组时长',
+  distance: '每组距离',
+}
+
+const WEEKDAYS = [
+  { value: 0, label: '不排期' },
+  { value: 1, label: '周一' },
+  { value: 2, label: '周二' },
+  { value: 3, label: '周三' },
+  { value: 4, label: '周四' },
+  { value: 5, label: '周五' },
+  { value: 6, label: '周六' },
+  { value: 7, label: '周日' },
+]
 
 interface EditItem {
   exercise_id: number
   name: string
   muscle: string
   equipment: string
+  image: string
+  measure: Measure
   sets: number
   reps: number
   weight: number
+  duration_sec: number
+  distance_m: number
   rest_sec: number
   note: string
 }
@@ -32,6 +54,8 @@ interface EditItem {
 interface EditDay {
   key: number
   name: string
+  /** 0 = 不排期；1~7 = 周一~周日 */
+  weekday: number
   items: EditItem[]
 }
 
@@ -80,14 +104,19 @@ onMounted(async () => {
         days.push({
           key: nextKey(),
           name: day.name,
+          weekday: day.weekday || 0,
           items: day.exercises.map((item) => ({
             exercise_id: item.exercise_id,
             name: item.name,
             muscle: item.muscle,
             equipment: item.equipment,
+            image: item.image || '',
+            measure: item.measure || 'weight',
             sets: item.sets,
             reps: item.reps,
             weight: item.weight,
+            duration_sec: item.duration_sec,
+            distance_m: item.distance_m,
             rest_sec: item.rest_sec,
             note: item.note,
           })),
@@ -108,7 +137,7 @@ onBeforeRouteLeave(() => {
 })
 
 function addDay() {
-  days.push({ key: nextKey(), name: `第 ${days.length + 1} 天`, items: [] })
+  days.push({ key: nextKey(), name: `第 ${days.length + 1} 天`, weekday: 0, items: [] })
 }
 
 function removeDay(index: number) {
@@ -128,14 +157,20 @@ function openPicker(dayIndex: number) {
 function onPick(exercise: Exercise) {
   const day = days[pickerDay.value]
   if (!day) return
+  // 有氧动作默认按「时长」计：跑步机上填 20 分钟比填 20 次更接近事实。
+  const measure: Measure = exercise.muscle === '有氧' ? 'time' : 'weight'
   day.items.push({
     exercise_id: exercise.id,
     name: exercise.name,
     muscle: exercise.muscle,
     equipment: exercise.equipment,
+    image: exercise.image || '',
+    measure,
     sets: 3,
-    reps: 10,
+    reps: measure === 'weight' ? 10 : 0,
     weight: 0,
+    duration_sec: measure === 'time' ? 600 : 0,
+    distance_m: 0,
     rest_sec: 90,
     note: '',
   })
@@ -159,6 +194,39 @@ function moveItem(dayIndex: number, itemIndex: number, delta: number) {
   items.splice(target, 0, item)
 }
 
+/** 秒 → 「10 分」/「45 秒」；列表行空间小，不写 00:10:00 */
+function fmtSecs(value: number): string {
+  if (!value) return '—'
+  if (value >= 60 && value % 60 === 0) return `${value / 60} 分`
+  return `${value} 秒`
+}
+
+/** 米 → 「2 km」/「800 m」 */
+function fmtDist(value: number): string {
+  if (!value) return '—'
+  if (value >= 1000) return `${Number((value / 1000).toFixed(2))} km`
+  return `${value} m`
+}
+
+/** 切换计量方式时把另外两种清零，免得统计读到残留值 */
+function setMeasure(item: EditItem, measure: Measure) {
+  item.measure = measure
+  if (measure === 'weight') {
+    item.duration_sec = 0
+    item.distance_m = 0
+    if (!item.reps) item.reps = 10
+  } else if (measure === 'time') {
+    item.reps = 0
+    item.weight = 0
+    item.distance_m = 0
+    if (!item.duration_sec) item.duration_sec = 600
+  } else {
+    item.reps = 0
+    item.weight = 0
+    item.duration_sec = 0
+  }
+}
+
 async function save() {
   if (saving.value) return
   const planName = name.value.trim()
@@ -171,11 +239,15 @@ async function save() {
     note: note.value.trim(),
     days: days.map((day) => ({
       name: day.name.trim() || '训练日',
+      weekday: day.weekday,
       exercises: day.items.map((item) => ({
         exercise_id: item.exercise_id,
+        measure: item.measure,
         sets: item.sets,
         reps: item.reps,
         weight: item.weight,
+        duration_sec: item.duration_sec,
+        distance_m: item.distance_m,
         rest_sec: item.rest_sec,
         note: item.note,
       })),
@@ -259,6 +331,14 @@ async function removeRoutine() {
               </button>
             </div>
 
+            <!-- 排期：绑到星期几，日历和首页的「今天该练」都靠它 -->
+            <label class="day-weekday">
+              <span>排在</span>
+              <select v-model.number="day.weekday" :aria-label="`${day.name} 排期`">
+                <option v-for="w in WEEKDAYS" :key="w.value" :value="w.value">{{ w.label }}</option>
+              </select>
+            </label>
+
             <div v-if="day.items.length === 0" class="empty-mini" style="margin-top: 10px">
               这个训练日还没有动作，点下面「添加动作」。
             </div>
@@ -271,8 +351,16 @@ async function removeRoutine() {
               <button class="plan-item-main" type="button" @click="openParams(dayIndex, itemIndex)">
                 <span class="plan-item-name">{{ item.name }}</span>
                 <span class="plan-item-params">
-                  {{ item.sets }} 组 × {{ item.reps }} 次
-                  <template v-if="item.weight > 0"> · {{ fmtWeight(item.weight) }} kg</template>
+                  <template v-if="item.measure === 'time'">
+                    {{ item.sets }} 组 × {{ fmtSecs(item.duration_sec) }}
+                  </template>
+                  <template v-else-if="item.measure === 'distance'">
+                    {{ item.sets }} 组 × {{ fmtDist(item.distance_m) }}
+                  </template>
+                  <template v-else>
+                    {{ item.sets }} 组 × {{ item.reps }} 次
+                    <template v-if="item.weight > 0"> · {{ fmtWeight(item.weight) }} kg</template>
+                  </template>
                   · 休息 {{ item.rest_sec }}s
                 </span>
               </button>
@@ -331,19 +419,42 @@ async function removeRoutine() {
         <p class="panel-desc" style="margin: 0 0 12px">
           {{ currentItem.name }} · {{ currentItem.muscle || '未分类' }}
         </p>
+
+        <!-- 计量方式三选一：力量动作按重量，核心静态按秒，有氧按距离 -->
+        <div class="chips" style="margin-bottom: 12px">
+          <button
+            v-for="(label, key) in MEASURE_LABEL"
+            :key="key"
+            class="chip chip-sm"
+            :class="{ 'is-active': currentItem.measure === key }"
+            type="button"
+            @click="setMeasure(currentItem, key)"
+          >
+            {{ label }}
+          </button>
+        </div>
+
         <div class="form-group">
           <div class="field-row">
             <div class="field field-grow">
               <label class="field-label">目标组数</label>
               <input v-model.number="currentItem.sets" type="number" min="1" max="30" inputmode="numeric" />
             </div>
-            <div class="field field-grow">
+            <div v-if="currentItem.measure === 'weight'" class="field field-grow">
               <label class="field-label">每组次数</label>
               <input v-model.number="currentItem.reps" type="number" min="1" max="200" inputmode="numeric" />
             </div>
+            <div v-else-if="currentItem.measure === 'time'" class="field field-grow">
+              <label class="field-label">每组时长 秒</label>
+              <input v-model.number="currentItem.duration_sec" type="number" min="0" max="7200" step="15" inputmode="numeric" />
+            </div>
+            <div v-else class="field field-grow">
+              <label class="field-label">每组距离 米</label>
+              <input v-model.number="currentItem.distance_m" type="number" min="0" max="100000" step="100" inputmode="numeric" />
+            </div>
           </div>
           <div class="field-row">
-            <div class="field field-grow">
+            <div v-if="currentItem.measure === 'weight'" class="field field-grow">
               <label class="field-label">重量 kg</label>
               <input v-model.number="currentItem.weight" type="number" min="0" max="1000" step="0.5" inputmode="decimal" />
             </div>
@@ -354,7 +465,15 @@ async function removeRoutine() {
           </div>
         </div>
         <p class="field-hint">
-          重量填 0 表示自重或先不设目标，训练时再改实际重量。
+          <template v-if="currentItem.measure === 'weight'">
+            重量填 0 表示自重或先不设目标，训练时再改实际重量。
+          </template>
+          <template v-else-if="currentItem.measure === 'time'">
+            按秒填，1800 = 30 分钟。训练时可以直接改实际完成时长。
+          </template>
+          <template v-else>
+            按米填，2000 = 2 km。划船机、跑步机这类按距离记更直观。
+          </template>
         </p>
         <button class="btn btn-primary btn-block" type="button" @click="paramOpen = false">
           完成
@@ -365,6 +484,26 @@ async function removeRoutine() {
 </template>
 
 <style scoped>
+/* 排期单独一行：和名称挤在一行时，窄屏上 select 会把名称输入压成一小截 */
+.day-weekday {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--text-2);
+  font-size: 0.8125rem;
+}
+
+.day-weekday select {
+  padding: 5px 10px;
+  border: none;
+  border-radius: 9px;
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+
 .plan-item-main {
   flex: 1;
   min-width: 0;

@@ -83,6 +83,26 @@ const router = createRouter({
       component: () => import('@/views/BodyView.vue'),
       meta: { title: '身体数据' },
     },
+    // 下面三页对应 wger 的日历 / 照片日志 / 饮食记录。
+    // 手机底部只放五个一级入口，它们从首页和「我的」点进去，桌面侧栏也有直连。
+    {
+      path: '/calendar',
+      name: 'calendar',
+      component: () => import('@/views/CalendarView.vue'),
+      meta: { title: '训练日历' },
+    },
+    {
+      path: '/photos',
+      name: 'photos',
+      component: () => import('@/views/PhotosView.vue'),
+      meta: { title: '进度照片' },
+    },
+    {
+      path: '/nutrition',
+      name: 'nutrition',
+      component: () => import('@/views/NutritionView.vue'),
+      meta: { title: '饮食记录' },
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
   scrollBehavior: () => ({ top: 0 }),
