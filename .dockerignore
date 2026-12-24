@@ -1,13 +1,23 @@
+# 构建上下文现在需要前端源码（Dockerfile 的 Node 阶段会现打 dist），
+# 因此只排除本机产物、依赖和无关文件。
+.git
+.gitignore
 **/node_modules
+**/.venv
 **/__pycache__
 **/*.pyc
-backend/.venv
 backend/data
-frontend/dist/*.map
-.build
-.git
+frontend/dist
+frontend/.vscode
+frontend/.env
+frontend/.env.*
 .env
+.env.*
+.build
+scripts
+.vscode
+README.md
+*.md
 *.db
 *.db-wal
 *.db-shm
-README.md

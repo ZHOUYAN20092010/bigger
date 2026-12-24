@@ -35,7 +35,7 @@ HA 加载项形式的力量训练记录 App。做成和 wger 类似的闭环：*
 ```
 bigger/
 ├── config.yaml            HA 加载项元数据（端口、ingress、options）
-├── Dockerfile             单容器：python:3.13-slim + 后端 + 前端产物
+├── Dockerfile             两阶段：node:22-alpine 现打前端 → python:3.13-slim 运行时
 ├── .env.example           本地开发的环境变量样例
 ├── scripts/
 │   ├── dev.mjs            一条命令同时起后端和 Vite
@@ -97,11 +97,12 @@ node scripts/dev.mjs web
 ### 4.1 打包与部署
 
 ```bash
-cd frontend && npm install && npm run build && cd ..
 bash scripts/pack-addon.sh                       # 产出 .build/addon/
 cd .build/addon && tar czf ../bigger.tgz . && cd ..
 HA_HOST='admin@<HA 地址>' HA_PASS='<SSH 密码>' bash scripts/deploy-ha.sh .build/bigger.tgz
 ```
+
+不用先在本机 `npm install && npm run build`：打包脚本现在拷前端源码与 lock，`Dockerfile` 先起 `node:22-alpine` 阶段在容器里 `npm ci && npm run build`，再把 `/build/dist` 拷进 `python:3.13-slim` 运行时镜像的 `/app/static`；本机的 `frontend/dist` 与 `node_modules` 不会进构建上下文。
 
 `deploy-ha.sh` 会做：传包 → 解到 `/addons/bigger` → `ha store reload`（刷本地仓库的可用版本）
 → `ha apps update local_bigger` → 重启 → 探活 → 打印版本与前端资源 hash。
