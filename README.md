@@ -6,7 +6,7 @@ HA 加载项形式的力量训练记录 App。做成和 wger 类似的闭环：*
 0.2.0 照着 wger 补齐了四处：**训练日历**（训练日绑星期几、月历看排期）、**进度照片**（按月对比）、
 **饮食记录**（热量与三大营养素）、**训练体验**（静态按秒 / 有氧按米、RPE、自动加重建议、动作示意图）。
 
-技术栈沿用「过期啦」和「食记」那套：aiohttp + SQLite 后端，Vue 3 + TS + Vite PWA 前端，
+技术栈沿用「屯屯鼠」和「食记」那套：aiohttp + SQLite 后端，Vue 3 + TS + Vite PWA 前端，
 一个容器同时出接口和页面，走 Supervisor ingress 嵌进 HA 侧栏。
 
 ---
@@ -140,7 +140,7 @@ HA_HOST='admin@<HA 地址>' HA_PASS='<SSH 密码>' bash scripts/deploy-ha.sh .bu
 | 端口 | 用途 |
 | --- | --- |
 | 8102 | 应用本身（容器内和宿主机一致） |
-| 8100 / 8101 | 已被「过期啦」「食记」占用，避开 |
+| 8100 / 8101 | 已被「屯屯鼠」「食记」占用，避开 |
 
 改端口要同时动三处：`config.yaml` 的 `ports` + `ingress_port`、`Dockerfile` 的 `ENV PORT`、
 `frontend/vite.config.ts` 的代理目标。
