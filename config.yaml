@@ -1,5 +1,5 @@
 name: 我的奋斗
-version: "0.2.0"
+version: "0.2.1"
 slug: bigger
 description: 力量训练记录与统计（Vue 3 PWA + aiohttp + SQLite）
 arch:
