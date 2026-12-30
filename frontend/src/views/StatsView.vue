@@ -9,6 +9,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '@/api/client'
 import type { Report } from '@/types'
 import { fmtDate, fmtDuration, fmtVolume, fmtWeight } from '@/utils/format'
+import SegThumb from '@/components/SegThumb.vue'
 
 const range = ref(28)
 const report = ref<Report | null>(null)
@@ -89,6 +90,7 @@ watch(range, load)
     </header>
 
     <div class="segmented" role="tablist" aria-label="统计区间">
+      <SegThumb />
       <button
         v-for="item in ranges"
         :key="item.days"
